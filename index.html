@@ -6,10 +6,18 @@
     <title>Букет для тебя 💐</title>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <link rel="stylesheet" href="style.css">
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
 </head>
 <body>
-    <!-- Фоновый канвас с 3D ASCII-рендером -->
-    <canvas id="scene"></canvas>
+    <!-- Контейнер Three.js + AsciiEffect -->
+    <div id="scene-wrap"></div>
 
     <!-- Кнопка звука -->
     <button id="sound-toggle" class="sound-btn" aria-label="Звук">🔊</button>
@@ -33,6 +41,6 @@
     <!-- Фоновая музыка -->
     <audio id="bg-music" src="music.mp3" loop preload="auto"></audio>
 
-    <script src="app.js"></script>
+    <script type="module" src="app.js"></script>
 </body>
 </html>
