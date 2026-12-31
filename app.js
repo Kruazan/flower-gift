@@ -81,7 +81,7 @@ function lerpRGB(a, b, t) {
 const points = [];
 
 // Меньше точек = чётче силуэт, меньше «шума»
-const DENSITY = 35;
+const DENSITY = 45;
 
 function addPoint(p, n, color, glow, delay, size) {
     points.push({
@@ -380,9 +380,11 @@ function resize() {
     canvas.height = Math.floor(innerHeight * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Ячейка ~7px — крупнее, символы читаются.
-    CELL_W = Math.max(6, Math.floor(innerWidth / 110));
-    CELL_H = Math.floor(CELL_W * 1.8);
+    // Ячейка ~3.5px — очень мелкая сетка, много колонок.
+    // innerWidth/220 → на телефоне ~250 колонок, символы ~2px.
+    // Это даёт «высокое разрешение» ASCII-арта.
+    CELL_W = Math.max(3, Math.floor(innerWidth / 220));
+    CELL_H = Math.floor(CELL_W * 1.5);
     COLS = Math.ceil(innerWidth / CELL_W);
     ROWS = Math.ceil(innerHeight / CELL_H);
 
@@ -607,8 +609,10 @@ function drawGlyphs() {
     }
     if (glyphList.length === 0) return;
 
-    // шрифт крупнее — символы читаются
-    const fontSize = CELL_W * 1.35;
+    // шрифт: символ ~90% ширины ячейки — мелко, но читаемо.
+    // Courier New ширина ≈ 0.6em → fontSize = CELL_W * 0.9 / 0.6 = CELL_W * 1.5.
+    // При CELL_W=4px → fontSize=6px, ширина символа ≈ 3.6px < 4px. Хорошо.
+    const fontSize = CELL_W * 1.5;
     ctx.font = `${fontSize}px 'Courier New', 'Lucida Console', monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
