@@ -1,12 +1,13 @@
 /* ==========================================================
-   Telegram Mini App: 3D ASCII-букет на Three.js (WebGL) + музыка
+   Telegram Mini App: 3D ASCII-букет — быстрый рендер без AsciiEffect
+   WebGL → RenderTarget низкого разрешения → readRenderTargetPixels
+   → цветные ASCII-символы на 2D-canvas (один fillText-проход)
    ========================================================== */
 
 'use strict';
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { AsciiEffect } from 'three/addons/effects/AsciiEffect.js';
 
 /* ---------- Telegram WebApp ---------- */
 const tg = window.Telegram && window.Telegram.WebApp;
@@ -37,25 +38,16 @@ function rand(a, b) { return a + Math.random() * (b - a); }
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 
 /* ==========================================================
-   СЦЕНА / РЕНДЕРЕР / ASCII-ЭФФЕКТ
+   РЕНДЕРЕР + НЕВИДИМЫЙ RenderTarget + ВИДИМЫЙ ASCII-канвас
    ========================================================== */
 const wrap = document.getElementById('scene-wrap');
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+const renderer = new THREE.WebGLRenderer({ antialias: false });
+renderer.setPixelRatio(1);
 renderer.setSize(innerWidth, innerHeight);
 renderer.setClearColor(0x0a0a0f, 1);
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-
-const effect = new AsciiEffect(renderer, ' .:-=+*#%@', {
-    invert: true,
-    color: true,
-    resolution: 0.22
-});
-effect.setSize(innerWidth, innerHeight);
-wrap.appendChild(effect.domElement);
-effect.domElement.style.background = '#0a0a0f';
+// Тени выключены полностью — объём передаёт сам свет
+renderer.shadowMap.enabled = false;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0a0a0f);
@@ -63,8 +55,34 @@ scene.background = new THREE.Color(0x0a0a0f);
 const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 100);
 camera.position.set(2.6, 1.6, 3.4);
 
-/* ---------- OrbitControls ---------- */
-const controls = new OrbitControls(camera, effect.domElement);
+/* ---------- ASCII-канвас ---------- */
+const asciiCanvas = document.createElement('canvas');
+asciiCanvas.width = innerWidth;
+asciiCanvas.height = innerHeight;
+asciiCanvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;background:#0a0a0f;';
+wrap.appendChild(asciiCanvas);
+const ctx = asciiCanvas.getContext('2d', { alpha: false });
+
+/* ---------- Размер ASCII-сетки ---------- */
+const COLS = 120;                                  // ~110–130 символов по ширине
+const CHAR_ASPECT = 0.55;                          // высота символа / ширина
+const cellW = innerWidth / COLS;
+const cellH = cellW / CHAR_ASPECT;
+const ROWS = Math.max(1, Math.round(innerHeight / cellH));
+const gridW = COLS;
+const gridH = ROWS;
+
+/* ---------- RenderTarget низкого разрешения ---------- */
+const rt = new THREE.WebGLRenderTarget(gridW, gridH, {
+    minFilter: THREE.NearestFilter,
+    magFilter: THREE.NearestFilter,
+    format: THREE.RGBAFormat,
+    type: THREE.UnsignedByteType
+});
+const pixelBuf = new Uint8Array(gridW * gridH * 4);
+
+/* ---------- OrbitControls — к видимому канвасу ---------- */
+const controls = new OrbitControls(camera, asciiCanvas);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
 controls.autoRotate = true;
@@ -79,25 +97,17 @@ window.addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight);
-    effect.setSize(innerWidth, innerHeight);
+    asciiCanvas.width = innerWidth;
+    asciiCanvas.height = innerHeight;
 });
 
 /* ==========================================================
-   СВЕТ — 3 источника
+   СВЕТ — 3 источника (без теней)
    ========================================================== */
 scene.add(new THREE.AmbientLight(0x2a2438, 0.85));
 
 const keyLight = new THREE.DirectionalLight(0xfff2e0, 2.2);
 keyLight.position.set(2.5, 4.5, 2.0);
-keyLight.castShadow = true;
-keyLight.shadow.mapSize.set(1024, 1024);
-keyLight.shadow.camera.left = -2;
-keyLight.shadow.camera.right = 2;
-keyLight.shadow.camera.top = 2;
-keyLight.shadow.camera.bottom = -2;
-keyLight.shadow.camera.near = 0.5;
-keyLight.shadow.camera.far = 12;
-keyLight.shadow.bias = -0.0005;
 scene.add(keyLight);
 
 const neonLight = new THREE.PointLight(0xff5c8a, 18, 12, 1.8);
@@ -124,35 +134,27 @@ const stemMat = new THREE.MeshPhongMaterial({
     shininess: 10,
     side: THREE.DoubleSide
 });
-const heartMat = new THREE.MeshPhongMaterial({
-    color: 0xffd9a0,
-    shininess: 140,
-    specular: 0xffffff,
-    side: THREE.DoubleSide
-});
 
 /* ==========================================================
-   ЛЕПЕСТОК — сфера/цилиндр, вершины сплюснуты в «ложку»
+   ЛЕПЕСТОК — сфера, вершины сплюснуты в «ложку»
+   Сегменты уменьшены: 8×6 вместо 12×8
    ========================================================== */
 function makePetalGeometry(radius, length, curl, widthFactor = 0.62) {
-    const geo = new THREE.SphereGeometry(radius, 12, 8);
+    const geo = new THREE.SphereGeometry(radius, 8, 6);
     const pos = geo.attributes.position;
 
     for (let i = 0; i < pos.count; i++) {
-        let x = pos.getX(i);   // ширина
-        let y = pos.getY(i);   // длина (ось Y — вверх вдоль лепестка)
-        let z = pos.getZ(i);   // толщина
+        let x = pos.getX(i);
+        let y = pos.getY(i);
+        let z = pos.getZ(i);
 
-        // Сплющиваем: лепесток — широкая плоская «ложка», а не шар
         x *= widthFactor;
         z *= 0.22;
 
-        // Вытягиваем по Y → чашеобразная форма: края загнуты назад (curl)
-        const t = (y / radius + 1) / 2;            // 0 у основания → 1 у кончика
-        const cup = t * t * curl;                  // загиб
+        const t = (y / radius + 1) / 2;
+        const cup = t * t * curl;
         y *= (length / radius) * 0.5;
-        z -= cup * radius * 0.8;                   // загиб назад
-        // Лёгкая волнистость края
+        z -= cup * radius * 0.8;
         z += Math.sin(t * Math.PI * 3) * 0.012 * radius;
 
         pos.setXYZ(i, x, y, z);
@@ -177,9 +179,9 @@ function makeRose(scale, colorIdx, tilt) {
     const pal = ROSE_COLORS[colorIdx % ROSE_COLORS.length];
     const s = scale;
 
-    // --- сердцевина-бутон ---
+    // сердцевина-бутон (упрощённая геометрия)
     const heart = new THREE.Mesh(
-        new THREE.SphereGeometry(0.085 * s, 12, 10),
+        new THREE.SphereGeometry(0.085 * s, 8, 6),
         new THREE.MeshPhongMaterial({
             color: pal.light,
             shininess: 160,
@@ -192,7 +194,6 @@ function makeRose(scale, colorIdx, tilt) {
     heart.position.y = 0.02 * s;
     flower.add(heart);
 
-    // --- 15 лепестков: 3 ряда (5 + 5 + 5) ---
     const rows = [
         { count: 5, radius: 0.10 * s, len: 0.24 * s, curl: 0.10 * s, y: 0.045 * s, tilt: 0.55 },
         { count: 5, radius: 0.135 * s, len: 0.30 * s, curl: 0.14 * s, y: 0.055 * s, tilt: 0.85 },
@@ -207,7 +208,6 @@ function makeRose(scale, colorIdx, tilt) {
         for (let i = 0; i < row.count; i++) {
             const angle = (i / row.count) * Math.PI * 2 + r * 0.6;
             const mat = petalMat.clone();
-            // Градиент: внутренние темнее, внешние светлее
             const t = (r / (rows.length - 1)) * 0.7 + (petalIdx % 3) * 0.08;
             tmpColor.setHex(pal.deep).lerp(new THREE.Color(pal.light), Math.min(1, t));
             mat.color.copy(tmpColor);
@@ -215,22 +215,12 @@ function makeRose(scale, colorIdx, tilt) {
             mat.emissiveIntensity = 0.12;
 
             const petal = new THREE.Mesh(geo, mat);
-            petal.castShadow = true;
-
-            // База лепестка у сердцевины, кончик — наружу и вверх (tilt)
-            petal.position.set(
-                Math.cos(angle) * 0.02 * s,
-                row.y,
-                Math.sin(angle) * 0.02 * s
-            );
+            petal.position.set(0, 0, 0);
             const pivot = new THREE.Group();
             pivot.add(petal);
-            petal.position.set(0, 0, 0);   // лепесток растёт от оси Y
-            // наклон: поворот вокруг радиальной оси + вокруг центра
-            pivot.rotation.z = -row.tilt + rand(-0.08, 0.08);        // загиб наружу
+            pivot.rotation.z = -row.tilt + rand(-0.08, 0.08);
             pivot.rotation.y = angle;
             pivot.rotation.x = rand(-0.06, 0.06);
-            // Сдвиг по радиусу чтобы лепестки не все из одной точки
             pivot.position.set(Math.cos(angle) * 0.01 * s, row.y, Math.sin(angle) * 0.01 * s);
             flower.add(pivot);
             petalIdx++;
@@ -238,37 +228,30 @@ function makeRose(scale, colorIdx, tilt) {
     }
 
     flower.rotation.x = tilt;
-    flower.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
     return flower;
 }
 
 /* ==========================================================
-   СТЕБЕЛЬ — TubeGeometry по CatmullRomCurve3 + листья
+   СТЕБЕЛЬ — TubeGeometry (сегменты 12 вместо 24) + листья
    ========================================================== */
 function makeStem(points, radius) {
     const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
-    const geo = new THREE.TubeGeometry(curve, 24, radius, 8, false);
-    const mesh = new THREE.Mesh(geo, stemMat);
-    mesh.castShadow = true;
-    return mesh;
+    const geo = new THREE.TubeGeometry(curve, 12, radius, 5, false);
+    return new THREE.Mesh(geo, stemMat);
 }
 
 function makeLeaf(len, wid) {
-    const geo = new THREE.PlaneGeometry(wid, len, 4, 8);
+    const geo = new THREE.PlaneGeometry(wid, len, 3, 6);
     geo.translate(0, len / 2, 0);
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
         const y = pos.getY(i);
         const t = y / len;
-        // Лист «каплей»: сужается к кончику и загибается
         pos.setX(i, pos.getX(i) * (1 - t * 0.6));
         pos.setZ(i, Math.sin(t * Math.PI) * 0.02 + t * t * 0.05);
     }
     geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, leafMat);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    return mesh;
+    return new THREE.Mesh(geo, leafMat);
 }
 
 /* ==========================================================
@@ -288,12 +271,10 @@ const FLOWER_POSITIONS = [
 ];
 
 FLOWER_POSITIONS.forEach((fp, idx) => {
-    // Роза
     const rose = makeRose(fp.s, fp.c, fp.tilt);
     rose.position.set(fp.x, fp.y, fp.z);
     bouquet.add(rose);
 
-    // Стебель — плавная кривая от низа букета к цветку
     const stemPts = [
         new THREE.Vector3(fp.x * 0.3, 0.0,  fp.z * 0.3),
         new THREE.Vector3(fp.x * 0.55 + rand(-0.04, 0.04), 0.4, fp.z * 0.55),
@@ -302,7 +283,6 @@ FLOWER_POSITIONS.forEach((fp, idx) => {
     ];
     bouquet.add(makeStem(stemPts, 0.012));
 
-    // 2–3 листа на стебле
     const leafCount = 2 + (idx % 2);
     for (let l = 0; l < leafCount; l++) {
         const t = 0.25 + l * 0.22;
@@ -318,25 +298,23 @@ FLOWER_POSITIONS.forEach((fp, idx) => {
     }
 });
 
-/* ---------- «ваза» / основание ---------- */
-const vaseMat = new THREE.MeshPhongMaterial({
-    color: 0x2a1a2e,
-    shininess: 120,
-    specular: 0xbb99ff,
-    transparent: true,
-    opacity: 0.55
-});
+/* ---------- «ваза» ---------- */
 const vase = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.28, 0.34, 0.5, 24, 1, true),
-    vaseMat
+    new THREE.CylinderGeometry(0.28, 0.34, 0.5, 16, 1, true),
+    new THREE.MeshPhongMaterial({
+        color: 0x2a1a2e,
+        shininess: 120,
+        specular: 0xbb99ff,
+        transparent: true,
+        opacity: 0.55,
+        side: THREE.DoubleSide
+    })
 );
 vase.position.y = 0.05;
-vase.castShadow = true;
-vase.receiveShadow = true;
 bouquet.add(vase);
 
 /* ==========================================================
-   АНИМАЦИЯ РАСКРЫТИЯ + ЖИЗНЬ
+   АНИМАЦИЯ РАСКРЫТИЯ + ASCII-ВЫВОД
    ========================================================== */
 let bloom = 0;
 let bloomTarget = 0;
@@ -345,34 +323,71 @@ bouquet.scale.setScalar(initialScale);
 
 const clock = new THREE.Clock();
 
+const CHARS = ' .:-=+*#%@';           // от тёмного к яркому
+const CHARS_LEN = CHARS.length - 1;
+const BG = { r: 10, g: 10, b: 15 };    // #0a0a0f
+
 function animate() {
     requestAnimationFrame(animate);
 
     const dt = clock.getDelta();
     const t = clock.elapsedTime;
 
-    // Плавное раскрытие: easeOutBack от 0.01 до 1
+    /* --- раскрытие букета --- */
     if (Math.abs(bloomTarget - bloom) > 0.0005) {
         bloom += (bloomTarget - bloom) * Math.min(1, dt * 3.2);
         const k = bloom;
-        // easeOutBack
         const c1 = 1.70158, c3 = c1 + 1;
         const e = 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2);
         bouquet.scale.setScalar(Math.max(0.01, initialScale + (1 - initialScale) * e));
-        // Лёгкое «дыхание» после раскрытия
         const breathe = 1 + Math.sin(t * 0.8) * 0.006 * Math.min(1, bloom);
         bouquet.scale.multiplyScalar(breathe);
     }
 
-    // Мягкое покачивание буквов
     bouquet.rotation.z = Math.sin(t * 0.5) * 0.02 * bloom;
     bouquet.rotation.x = Math.cos(t * 0.4) * 0.015 * bloom;
-
-    // Неоновая подсветка пульсирует
     neonLight.intensity = 14 + Math.sin(t * 1.8) * 5;
 
     controls.update();
-    effect.render(scene, camera);
+
+    /* --- рендер сцены в низкоразрешённый RenderTarget --- */
+    renderer.setRenderTarget(rt);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    renderer.readRenderTargetPixels(rt, 0, 0, gridW, gridH, pixelBuf);
+
+    /* --- отрисовка ASCII на 2D-канвасе --- */
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(0, 0, innerWidth, innerHeight);
+
+    const fontSize = cellW * 1.33;      // Courier ~0.6em ширина
+    ctx.font = `${fontSize}px 'Courier New', 'Lucida Console', monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    for (let y = 0; y < gridH; y++) {
+        const rowOffset = y * gridW * 4;
+        // readRenderTargetPixels отдаёт строки снизу вверх — переворачиваем
+        const srcY = (gridH - 1 - y) * gridW * 4;
+        const cy = y * cellH + cellH * 0.5;
+
+        for (let x = 0; x < gridW; x++) {
+            const i = srcY + x * 4;
+            const r = pixelBuf[i], g = pixelBuf[i + 1], b = pixelBuf[i + 2];
+
+            // яркость с весами, близкими к восприятию
+            const lum = (r * 0.299 + g * 0.587 + b * 0.114) / 255;
+            // вычитаем фон — если пиксель почти #0a0a0f, пропускаем
+            const dBg = Math.abs(r - BG.r) + Math.abs(g - BG.g) + Math.abs(b - BG.b);
+            if (dBg < 18) continue;
+
+            const ci = clamp((lum * CHARS_LEN) | 0, 0, CHARS_LEN);
+            if (ci === 0 && lum < 0.06) continue;
+
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+            ctx.fillText(CHARS[ci], x * cellW + cellW * 0.5, cy);
+        }
+    }
 }
 animate();
 
@@ -414,7 +429,6 @@ openBtn.addEventListener('click', () => {
     haptic();
     intro.classList.add('hidden');
     bloomTarget = 1;
-    controls.autoRotate = true;   // авто-вращение включено всегда
 
     music.volume = 0;
     musicStarted = true;
