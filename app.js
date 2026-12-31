@@ -81,8 +81,8 @@ function lerpRGB(a, b, t) {
    ========================================================== */
 const points = [];
 
-// Плотность: больше = детальнее. 200 — очень плотно, без дыр.
-const DENSITY = 200;
+// Плотность: очень высокая для реалистичности. 600 — букет как живая роза.
+const DENSITY = 600;
 
 function addPoint(p, n, color, glow, delay, size) {
     points.push({
@@ -225,7 +225,7 @@ function flower(cx, cy, cz, scale, paletteIdx, delay) {
     }
 
     // Сердцевина: тугой центр с яркими точками
-    for (let i = 0; i < 120; i++) {
+    for (let i = 0; i < 200; i++) {
         const a = rand(0, Math.PI * 2), r = rand(0, 0.045 * scale);
         const p = [cx + Math.cos(a) * r, cy + rand(-0.004, 0.01) * scale, cz + Math.sin(a) * r];
         const col = lerpRGB(pal.light, pal.peach, Math.random());
@@ -332,7 +332,7 @@ function wrapperPoints(delay) {
    КУСТОВАЯ РОЗА — ветка с множеством мелких цветков
    ========================================================== */
 function roseSpray(x, y, z, scale, paletteIdx, delay) {
-    const h = rand(0.4, 0.6) * scale;
+    const h = rand(0.3, 0.45) * scale;   // ниже стебель — цветы ближе к упаковке
     const bendX = rand(-0.15, 0.15) * scale;
     const bendZ = rand(-0.15, 0.15) * scale;
 
@@ -392,33 +392,33 @@ function roseSpray(x, y, z, scale, paletteIdx, delay) {
    СБОРКА БУКЕТА — 5 кустовых роз + акценты + листья
    ========================================================== */
 function buildBouquet() {
-    // 6 кустовых роз по кругу
+    // 6 кустовых роз по кругу — ближе к упаковке
     const sprays = 6;
     for (let i = 0; i < sprays; i++) {
         const a = (i / sprays) * Math.PI * 2 + rand(-0.2, 0.2);
-        const r = rand(0.02, 0.32);
+        const r = rand(0.02, 0.28);
         const x = Math.cos(a) * r;
         const z = Math.sin(a) * r;
-        const y = rand(1.1, 1.5);
-        const s = rand(0.8, 1.1);
+        const y = rand(0.95, 1.3);   // ниже — цветы ближе к упаковке
+        const s = rand(0.75, 1.0);
         roseSpray(x, y, z, s, i % 5, 0.05 + i * 0.05);
     }
 
-    // 3 акцентные розы — крупнее
+    // 3 акцентные розы — крупнее, но не высоко
     for (let i = 0; i < 3; i++) {
         const a = rand(0, Math.PI * 2);
-        const r = rand(0, 0.12);
-        flower(Math.cos(a) * r, rand(1.65, 1.85), Math.sin(a) * r,
-            rand(0.32, 0.48), i % 5, 0.4 + i * 0.05);
+        const r = rand(0, 0.1);
+        flower(Math.cos(a) * r, rand(1.4, 1.6), Math.sin(a) * r,
+            rand(0.28, 0.42), i % 5, 0.4 + i * 0.05);
     }
 
-    // Листья между кустами
+    // Листья между кустами — тоже ниже
     for (let i = 0; i < 10; i++) {
         const a = rand(0, Math.PI * 2);
-        const r = rand(0.08, 0.42);
+        const r = rand(0.08, 0.38);
         leafPoints(
-            [Math.cos(a) * r, rand(-0.55, -0.08), Math.sin(a) * r],
-            a, rand(0.4, 0.6), rand(0.12, 0.18),
+            [Math.cos(a) * r, rand(-0.45, -0.05), Math.sin(a) * r],
+            a, rand(0.35, 0.55), rand(0.1, 0.16),
             0.07 + Math.random() * 0.1
         );
     }
@@ -449,10 +449,11 @@ function resize() {
     canvas.height = Math.floor(innerHeight * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Ячейка ~3px — очень мелкая, много колонок.
-    // innerWidth/250 → на телефоне ~280 колонок, символы ~1.8px.
-    CELL_W = Math.max(3, Math.floor(innerWidth / 250));
-    CELL_H = Math.floor(CELL_W * 1.4);
+    // Ячейка ~2px — экстремально мелкая, максимум колонок.
+    // innerWidth/350 → на телефоне ~390 колонок, символы ~1.2px.
+    // Это даёт «кинематографическое» разрешение ASCII.
+    CELL_W = Math.max(2, Math.floor(innerWidth / 350));
+    CELL_H = Math.floor(CELL_W * 1.3);
     COLS = Math.ceil(innerWidth / CELL_W);
     ROWS = Math.ceil(innerHeight / CELL_H);
 
@@ -614,10 +615,10 @@ function render(t) {
         const sy = cym - (vy / vz) * f;
 
         /* --- размер пятна на экране --- */
-        const worldSize = pt.size || 0.02;
+        const worldSize = pt.size || 0.015;
         const projSize = (worldSize / vz) * f;
         const cover = Math.max(1, Math.ceil(projSize / CELL_W));
-        const maxCover = Math.min(cover, 3);
+        const maxCover = Math.min(cover, 2);
 
         const xi0 = sx | 0, yi0 = sy | 0;
         if (xi0 < -maxCover || xi0 >= COLS + maxCover || yi0 < -maxCover || yi0 >= ROWS + maxCover) continue;
@@ -651,8 +652,8 @@ function render(t) {
                 if (xi < 0 || xi >= COLS || yi < 0 || yi >= ROWS) continue;
                 const ci = yi * COLS + xi;
                 if (vz >= bufZ[ci]) continue;
-                const falloff = 1 - Math.sqrt(dx * dx + dy * dy) / (maxCover + 0.3);
-                const f2 = clamp(falloff, 0.15, 1);
+                const falloff = 1 - Math.sqrt(dx * dx + dy * dy) / (maxCover + 0.2);
+                const f2 = clamp(falloff, 0.1, 1);
                 bufZ[ci] = vz;
                 bufR[ci] = clamp(cr * f2, 0, 255);
                 bufG[ci] = clamp(cg * f2, 0, 255);
@@ -682,9 +683,9 @@ function drawGlyphs() {
     }
     if (glyphList.length === 0) return;
 
-    // Шрифт: символ ~85% ширины ячейки.
-    // Courier New ширина ≈ 0.6em → fontSize = CELL_W * 0.85 / 0.6 = CELL_W * 1.42.
-    const fontSize = CELL_W * 1.42;
+    // Шрифт: символ ~80% ширины ячейки — очень мелко.
+    // Courier New ширина ≈ 0.6em → fontSize = CELL_W * 0.8 / 0.6 = CELL_W * 1.33.
+    const fontSize = CELL_W * 1.33;
     ctx.font = `${fontSize}px 'Courier New', 'Lucida Console', monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
