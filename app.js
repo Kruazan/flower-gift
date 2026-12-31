@@ -282,148 +282,107 @@ function leafPoints(base, angle, len, wid, delay) {
 }
 
 /* ==========================================================
-   УПАКОВКА — конус с складками + ленты + бантик
-   ========================================================== */
-function wrapperPoints(delay) {
-    const layers = [
-        { r: 0.55, h: 1.05, col: lerpRGB(hexRGB('#e8b4c8'), PALETTE.ribbonA, 0.4) },
-        { r: 0.44, h: 0.8, col: lerpRGB(hexRGB('#f5d0dc'), PALETTE.petalPeach, 0.5) }
-    ];
-    for (const L of layers) {
-        const step = 1 / Math.sqrt(DENSITY * 1.3);
-        for (let y = -L.h; y <= 0; y += step) {
-            const rr = L.r * (1 + y / L.h * 0.8);
-            const segs = Math.max(10, (Math.PI * 2 * rr) / step);
-            for (let i = 0; i < segs; i++) {
-                const a = (i / segs) * Math.PI * 2;
-                const crease = 0.5 + 0.5 * Math.sin(a * 8 + y * 5);
-                const p = [Math.cos(a) * rr, y, Math.sin(a) * rr];
-                const nrm = [Math.cos(a), 0.3, Math.sin(a)];
-                const col = lerpRGB(L.col, [255, 255, 255], crease * 0.2);
-                addPoint(p, nrm, col, 0.1 + crease * 0.15, delay + Math.abs(y) * 0.12, 0.02);
-            }
-        }
-    }
-    // Ленты
-    for (let k = 0; k < 3; k++) {
-        const a0 = k * (Math.PI * 2 / 3) + 0.4;
-        for (let t = -1.1; t <= 0; t += 0.015) {
-            for (let w = -0.03; w <= 0.03; w += 0.015) {
-                const rr = 0.55 * (1 + t / 1.05 * 0.8) + w;
-                const a = a0 + t * 0.85;
-                const p = [Math.cos(a) * rr, t, Math.sin(a) * rr];
-                const col = k % 2 ? PALETTE.ribbonA : PALETTE.ribbonB;
-                const shade = 0.7 + 0.3 * Math.sin(t * 9);
-                addPoint(p, [Math.cos(a), 0, Math.sin(a)],
-                    [col[0] * shade, col[1] * shade, col[2] * shade], 0.3, 0.5 + Math.abs(t) * 0.1, 0.018);
-            }
-        }
-    }
-    // Бантик
-    for (let i = 0; i < 70; i++) {
-        const a = rand(0, Math.PI * 2), r = rand(0.02, 0.13);
-        const p = [Math.cos(a) * r, rand(-0.02, 0.04), Math.sin(a) * r];
-        const col = i % 2 ? PALETTE.ribbonA : PALETTE.ribbonB;
-        addPoint(p, [0, 1, 0], col, 0.5, 0.55, 0.02);
-    }
-}
-
-/* ==========================================================
-   КУСТОВАЯ РОЗА — ветка с множеством мелких цветков
+   КУСТОВАЯ РОЗА — большая, подробная, с шипами
    ========================================================== */
 function roseSpray(x, y, z, scale, paletteIdx, delay) {
-    const h = rand(0.3, 0.45) * scale;   // ниже стебель — цветы ближе к упаковке
-    const bendX = rand(-0.15, 0.15) * scale;
-    const bendZ = rand(-0.15, 0.15) * scale;
+    const h = rand(0.5, 0.7) * scale;
+    const bendX = rand(-0.12, 0.12) * scale;
+    const bendZ = rand(-0.12, 0.12) * scale;
 
-    // Главный стебель — изогнутый
-    const segs = 3;
+    // Главный стебель — изогнутый, с шипами
+    const segs = 4;
     let px = x, py = y, pz = z;
     for (let s = 0; s < segs; s++) {
         const t = (s + 1) / segs;
         const nx = x + bendX * t * t;
         const nz = z + bendZ * t * t;
         const ny = y - h * t;
-        stemPoints(px, pz, nx, nz, ny, py, 0.008 * scale + 0.004, delay * 0.3 + s * 0.03);
+        stemPoints(px, pz, nx, nz, ny, py, 0.007 * scale + 0.004, delay * 0.3 + s * 0.02);
+        // Шипы на стебле
+        const thorns = 3 + (Math.random() * 2 | 0);
+        for (let th = 0; th < thorns; th++) {
+            const ta = rand(0, Math.PI * 2);
+            const tr = rand(0.01, 0.03) * scale;
+            const tp = [nx + Math.cos(ta) * tr, ny + rand(-0.02, 0.02), nz + Math.sin(ta) * tr];
+            addPoint(tp, [Math.cos(ta), 0.5, Math.sin(ta)], PALETTE.leafDeep, 0.1, delay + 0.1, 0.008);
+        }
         px = nx; py = ny; pz = nz;
     }
 
-    // Боковые веточки — 4-5
-    const sideBranches = 4 + (Math.random() * 2 | 0);
+    // Боковые веточки — 5-6, каждая с цветками
+    const sideBranches = 5 + (Math.random() * 2 | 0);
     const branchTips = [];
     for (let b = 0; b < sideBranches; b++) {
         const ba = rand(0, Math.PI * 2);
-        const bl = rand(0.12, 0.28) * scale;
+        const bl = rand(0.15, 0.3) * scale;
         const bx = x + Math.cos(ba) * bl;
         const bz = z + Math.sin(ba) * bl;
-        const by = y - h * rand(0.2, 0.65);
-        stemPoints(x, z, bx, bz, by, y - h * 0.08, 0.005 * scale + 0.003, delay * 0.3 + 0.05);
+        const by = y - h * rand(0.15, 0.7);
+        stemPoints(x, z, bx, bz, by, y - h * 0.05, 0.004 * scale + 0.003, delay * 0.3 + 0.04);
         branchTips.push([bx, by, bz]);
     }
-    branchTips.push([x + bendX, y - h, z + bendZ]); // верхушка
+    branchTips.push([x + bendX, y - h, z + bendZ]);
 
-    // Листья — 5-7
-    const leafCount = 5 + (Math.random() * 3 | 0);
+    // Листья — 6-9, крупные и детальные
+    const leafCount = 6 + (Math.random() * 4 | 0);
     for (let l = 0; l < leafCount; l++) {
         const la = rand(0, Math.PI * 2);
-        const ly = y - h * rand(0.1, 0.75);
-        const lr = rand(0.02, 0.05) * scale;
+        const ly = y - h * rand(0.05, 0.8);
+        const lr = rand(0.025, 0.06) * scale;
         leafPoints(
             [x + Math.cos(la) * lr, ly, z + Math.sin(la) * lr],
-            la, rand(0.15, 0.3) * scale, rand(0.06, 0.1) * scale,
-            delay * 0.3 + 0.08
+            la, rand(0.2, 0.4) * scale, rand(0.08, 0.14) * scale,
+            delay * 0.3 + 0.06
         );
     }
 
-    // Цветки — 2-3 на ветку
+    // Цветки — 3-5 на куст, крупные и детальные
     for (const [tx, ty, tz] of branchTips) {
-        const count = 2 + (Math.random() * 2 | 0);
+        const count = 3 + (Math.random() * 3 | 0);
         for (let c = 0; c < count; c++) {
-            const cs = rand(0.1, 0.17) * scale;
-            const ox = rand(-0.025, 0.025) * scale;
-            const oz = rand(-0.025, 0.025) * scale;
-            const oy = rand(-0.02, 0.025) * scale;
-            flower(tx + ox, ty + oy, tz + oz, cs, paletteIdx + (Math.random() * 3 | 0), delay + rand(0.08, 0.2));
+            const cs = rand(0.14, 0.22) * scale;
+            const ox = rand(-0.02, 0.02) * scale;
+            const oz = rand(-0.02, 0.02) * scale;
+            const oy = rand(-0.015, 0.02) * scale;
+            flower(tx + ox, ty + oy, tz + oz, cs, paletteIdx + (Math.random() * 3 | 0), delay + rand(0.06, 0.15));
         }
     }
 }
 
 /* ==========================================================
-   СБОРКА БУКЕТА — 5 кустовых роз + акценты + листья
+   СБОРКА БУКЕТА — большие кустовые розы без упаковки
    ========================================================== */
 function buildBouquet() {
-    // 6 кустовых роз по кругу — ближе к упаковке
-    const sprays = 6;
+    // 7 больших кустовых роз — пышный букет
+    const sprays = 7;
     for (let i = 0; i < sprays; i++) {
-        const a = (i / sprays) * Math.PI * 2 + rand(-0.2, 0.2);
-        const r = rand(0.02, 0.28);
+        const a = (i / sprays) * Math.PI * 2 + rand(-0.15, 0.15);
+        const r = rand(0.05, 0.35);
         const x = Math.cos(a) * r;
         const z = Math.sin(a) * r;
-        const y = rand(0.95, 1.3);   // ниже — цветы ближе к упаковке
-        const s = rand(0.75, 1.0);
-        roseSpray(x, y, z, s, i % 5, 0.05 + i * 0.05);
+        const y = rand(0.9, 1.25);
+        const s = rand(0.9, 1.3);
+        roseSpray(x, y, z, s, i % 5, 0.04 + i * 0.04);
     }
 
-    // 3 акцентные розы — крупнее, но не высоко
-    for (let i = 0; i < 3; i++) {
+    // 4 акцентные розы — крупные, по центру
+    for (let i = 0; i < 4; i++) {
         const a = rand(0, Math.PI * 2);
-        const r = rand(0, 0.1);
-        flower(Math.cos(a) * r, rand(1.4, 1.6), Math.sin(a) * r,
-            rand(0.28, 0.42), i % 5, 0.4 + i * 0.05);
+        const r = rand(0, 0.15);
+        flower(Math.cos(a) * r, rand(1.3, 1.55), Math.sin(a) * r,
+            rand(0.3, 0.45), i % 5, 0.35 + i * 0.04);
     }
 
-    // Листья между кустами — тоже ниже
-    for (let i = 0; i < 10; i++) {
+    // Много листьев — пышная зелень
+    for (let i = 0; i < 14; i++) {
         const a = rand(0, Math.PI * 2);
-        const r = rand(0.08, 0.38);
+        const r = rand(0.05, 0.4);
         leafPoints(
-            [Math.cos(a) * r, rand(-0.45, -0.05), Math.sin(a) * r],
-            a, rand(0.35, 0.55), rand(0.1, 0.16),
-            0.07 + Math.random() * 0.1
+            [Math.cos(a) * r, rand(-0.4, 0.0), Math.sin(a) * r],
+            a, rand(0.4, 0.65), rand(0.14, 0.22),
+            0.06 + Math.random() * 0.08
         );
     }
-
-    wrapperPoints(0.42);
 }
 
 buildBouquet();
@@ -474,7 +433,7 @@ const cam = {
     pitch: -0.08,
     velYaw: 0, velPitch: 0,
     zoom: 1,
-    dist: 5.5,
+    dist: 4.8,
     target: [0, 0.4, 0]
 };
 let bloom = 0;
@@ -563,7 +522,7 @@ function render(t) {
     if (Math.abs(bloomTarget - bloom) < 0.001) bloom = bloomTarget;
 
     const breathe = 1 + Math.sin(t * 0.0009) * 0.004;
-    const dist = (cam.dist / cam.zoom) * breathe;
+    const dist = (cam.dist / cam.zoom) * breathe * 0.85;   // ближе — модель крупнее
 
     /* --- камера --- */
     const viewYaw = cam.yaw + autoYaw * 0.15;
