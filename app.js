@@ -374,8 +374,10 @@ function resize() {
     canvas.height = Math.floor(innerHeight * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    CELL_W = Math.max(5, Math.floor(innerWidth / 140));
-    CELL_H = Math.floor(CELL_W * 1.85);
+    // Ячейка: ширина ~7px, высота ~14px — символы не перекрываются.
+    // COLS ~ 120-140 на телефоне, ROWS ~ 60-80.
+    CELL_W = Math.max(7, Math.floor(innerWidth / 120));
+    CELL_H = Math.floor(CELL_W * 2.0);
     COLS = Math.ceil(innerWidth / CELL_W);
     ROWS = Math.ceil(innerHeight / CELL_H);
 
@@ -633,17 +635,19 @@ function drawGlyphs() {
     }
     if (glyphList.length === 0) return;
 
-    // моноширинный шрифт под ячейку
-    ctx.font = `${CELL_H * 1.02}px 'Courier New', 'Lucida Console', monospace`;
+    // Courier New: ширина символа ≈ 0.6em → font-size = CELL_W / 0.6
+    // символ вписывается в ширину ячейки, не перекрывая соседей
+    const fontSize = CELL_W / 0.6;
+    ctx.font = `${fontSize}px 'Courier New', 'Lucida Console', monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    // предвычисляем цвет как строку — быстрее, чем заливка по ячейкам
     for (const i of glyphList) {
         const lum = (bufR[i] * 0.3 + bufG[i] * 0.6 + bufB[i] * 0.1) / 255;
         const chIdx = clamp((lum * (CHARS.length - 1)) | 0, 0, CHARS.length - 1);
-        const x = (i % COLS) * CELL_W + CELL_W / 2;
-        const y = ((i / COLS) | 0) * CELL_H + CELL_H / 2;
+        // центрируем символ в ячейке: x = центр по ширине, y = центр по высоте
+        const x = (i % COLS) * CELL_W + CELL_W * 0.5;
+        const y = ((i / COLS) | 0) * CELL_H + CELL_H * 0.5;
         ctx.fillStyle = `rgb(${bufR[i]},${bufG[i]},${bufB[i]})`;
         ctx.fillText(CHARS[chIdx], x, y);
     }
