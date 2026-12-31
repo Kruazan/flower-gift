@@ -297,9 +297,8 @@ const ctx = canvas.getContext('2d');
 
 let COLS = 0, ROWS = 0, CELL_W = 0, CELL_H = 0;
 let bufZ = null, bufR = null, bufG = null, bufB = null;
-let imgData = null, pxData = null;
 
-const CHARS = '.,:-=+*#%@';
+const CHARS = '.,:;irsXA253hMHGS#9B&@'; // плотный набор для градации яркости
 const LIGHT_DIR = V3.norm([-0.5, 0.8, 0.6]);
 const AMBIENT = 0.32;
 
@@ -309,8 +308,8 @@ function resize() {
     canvas.height = Math.floor(innerHeight * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    CELL_W = Math.max(7, Math.floor(innerWidth / 95));
-    CELL_H = Math.floor(CELL_W * 1.9);
+    CELL_W = Math.max(5, Math.floor(innerWidth / 140));
+    CELL_H = Math.floor(CELL_W * 1.85);
     COLS = Math.ceil(innerWidth / CELL_W);
     ROWS = Math.ceil(innerHeight / CELL_H);
 
@@ -319,14 +318,9 @@ function resize() {
     bufR = new Uint8Array(N);
     bufG = new Uint8Array(N);
     bufB = new Uint8Array(N);
-
-    const off = document.createElement('canvas');
-    off.width = COLS;
-    off.height = ROWS;
-    imgData = off.getContext('2d').createImageData(COLS, ROWS);
-    pxData = imgData.data;
-    canvas._off = off;
-    canvas._offCtx = off.getContext('2d');
+    // для ASCII-арта offscreen canvas не нужен
+    canvas._off = null;
+    canvas._offCtx = null;
 }
 resize();
 window.addEventListener('resize', resize);
@@ -527,50 +521,35 @@ function render(t) {
         bufR[ci] = r; bufG[ci] = g; bufB[ci] = b;
     }
 
-    /* ---- отрисовка: пиксельная заливка ---- */
-    const bg = 7;
-    for (let i = 0; i < pxData.length; i += 4) {
-        pxData[i] = bg; pxData[i + 1] = bg + 1; pxData[i + 2] = bg + 4; pxData[i + 3] = 255;
-    }
-    for (let i = 0; i < bufZ.length; i++) {
-        if (bufZ[i] > 1e8) continue;   // пустая ячейка — остаётся фон
-        const o = i * 4;
-        pxData[o] = bufR[i];
-        pxData[o + 1] = bufG[i];
-        pxData[o + 2] = bufB[i];
-    }
-
-    const off = canvas._off;
-    canvas._offCtx.putImageData(imgData, 0, 0);
-
+    /* ---- отрисовка: чистый ASCII-арт, только символы ---- */
     ctx.clearRect(0, 0, innerWidth, innerHeight);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(off, 0, 0, COLS, ROWS, 0, 0, innerWidth, innerHeight);
+
+    // фон — почти чёрный
+    ctx.fillStyle = '#07070a';
+    ctx.fillRect(0, 0, innerWidth, innerHeight);
 
     drawGlyphs();
 }
 
-/* ---- ASCII-глифы поверх ярких пикселей ---- */
+/* ---- ASCII-арт: каждый символ — одна ячейка буфера ---- */
 const glyphList = [];
 function drawGlyphs() {
     glyphList.length = 0;
     for (let y = 0; y < ROWS; y++) {
         for (let x = 0; x < COLS; x++) {
             const i = y * COLS + x;
-            if (bufZ[i] > 1e8) continue;   // только занятые ячейки
-            const lum = bufR[i] * 0.3 + bufG[i] * 0.6 + bufB[i] * 0.1;
-            if (lum > 95) glyphList.push(i);
+            if (bufZ[i] > 1e8) continue;
+            glyphList.push(i);
         }
     }
     if (glyphList.length === 0) return;
-    if (glyphList.length > 1600) {
-        const step = glyphList.length / 1600;
-        for (let k = glyphList.length - 1; k > 0; k -= step | 0) glyphList.splice(k, 1);
-    }
 
-    ctx.font = `${CELL_H * 0.92}px 'Courier New', monospace`;
+    // моноширинный шрифт под ячейку
+    ctx.font = `${CELL_H * 1.02}px 'Courier New', 'Lucida Console', monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+
+    // предвычисляем цвет как строку — быстрее, чем заливка по ячейкам
     for (const i of glyphList) {
         const lum = (bufR[i] * 0.3 + bufG[i] * 0.6 + bufB[i] * 0.1) / 255;
         const chIdx = clamp((lum * (CHARS.length - 1)) | 0, 0, CHARS.length - 1);
