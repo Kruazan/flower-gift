@@ -81,8 +81,8 @@ function lerpRGB(a, b, t) {
    ========================================================== */
 const points = [];
 
-// Плотность: больше = детальнее. 65 — баланс качества и FPS.
-const DENSITY = 65;
+// Плотность: больше = детальнее. 200 — очень плотно, без дыр.
+const DENSITY = 200;
 
 function addPoint(p, n, color, glow, delay, size) {
     points.push({
@@ -225,11 +225,11 @@ function flower(cx, cy, cz, scale, paletteIdx, delay) {
     }
 
     // Сердцевина: тугой центр с яркими точками
-    for (let i = 0; i < 70; i++) {
+    for (let i = 0; i < 120; i++) {
         const a = rand(0, Math.PI * 2), r = rand(0, 0.045 * scale);
         const p = [cx + Math.cos(a) * r, cy + rand(-0.004, 0.01) * scale, cz + Math.sin(a) * r];
         const col = lerpRGB(pal.light, pal.peach, Math.random());
-        addPoint(p, [0, 1, 0], col, 0.9, delay, 0.018);
+        addPoint(p, [0, 1, 0], col, 0.9, delay, 0.015);
     }
 }
 
@@ -245,13 +245,13 @@ function stemPoints(x0, z0, x1, z1, yTop, yBot, thick, delay) {
 
     for (let t = 0; t <= 1; t += step / len) {
         const p = [x0 + (x1 - x0) * t, yBot + (yTop - yBot) * t, z0 + (z1 - z0) * t];
-        for (let a = 0; a < Math.PI * 2; a += 0.5) {
+        for (let a = 0; a < Math.PI * 2; a += 0.35) {
             const off = V3.add(V3.scale(side, Math.cos(a) * thick), V3.scale(side2, Math.sin(a) * thick));
             const nrm = V3.norm(off);
             const shade = 0.55 + 0.45 * Math.sin(a);
             const col = lerpRGB(PALETTE.stem, PALETTE.leafDeep, rand(0, 0.3));
             addPoint(V3.add(p, off), nrm,
-                [col[0] * shade, col[1] * shade, col[2] * shade], 0.03, delay + t * 0.1, 0.015);
+                [col[0] * shade, col[1] * shade, col[2] * shade], 0.03, delay + t * 0.1, 0.012);
         }
     }
 }
@@ -268,7 +268,7 @@ function leafPoints(base, angle, len, wid, delay) {
 
     for (let t = 0; t <= 1; t += step / len) {
         const w = wid * Math.sin(Math.PI * Math.min(1, t * 1.05)) * (1 - t * 0.2);
-        for (let s = -w; s <= w; s += step) {
+        for (let s = -w; s <= w; s += step * 0.8) {
             const cup = (s / (wid || 1)) ** 2 * 0.03;
             const p = V3.add(base,
                 V3.add(V3.scale(d, t * len),
@@ -276,7 +276,7 @@ function leafPoints(base, angle, len, wid, delay) {
             const nrm = V3.norm(V3.add([0, 1, 0], V3.scale(d, -0.35)));
             const tcol = t < 0.5 ? PALETTE.leafDeep : PALETTE.leafLight;
             const col = lerpRGB(tcol, PALETTE.leafLight, rand(0, 0.3));
-            addPoint(p, nrm, col, 0.18 + t * 0.15, delay + t * 0.12, 0.02);
+            addPoint(p, nrm, col, 0.18 + t * 0.15, delay + t * 0.12, 0.018);
         }
     }
 }
@@ -348,8 +348,8 @@ function roseSpray(x, y, z, scale, paletteIdx, delay) {
         px = nx; py = ny; pz = nz;
     }
 
-    // Боковые веточки — 3-4
-    const sideBranches = 3 + (Math.random() * 2 | 0);
+    // Боковые веточки — 4-5
+    const sideBranches = 4 + (Math.random() * 2 | 0);
     const branchTips = [];
     for (let b = 0; b < sideBranches; b++) {
         const ba = rand(0, Math.PI * 2);
@@ -362,8 +362,8 @@ function roseSpray(x, y, z, scale, paletteIdx, delay) {
     }
     branchTips.push([x + bendX, y - h, z + bendZ]); // верхушка
 
-    // Листья — 4-6
-    const leafCount = 4 + (Math.random() * 3 | 0);
+    // Листья — 5-7
+    const leafCount = 5 + (Math.random() * 3 | 0);
     for (let l = 0; l < leafCount; l++) {
         const la = rand(0, Math.PI * 2);
         const ly = y - h * rand(0.1, 0.75);
@@ -375,9 +375,9 @@ function roseSpray(x, y, z, scale, paletteIdx, delay) {
         );
     }
 
-    // Цветки — 1-3 на ветку
+    // Цветки — 2-3 на ветку
     for (const [tx, ty, tz] of branchTips) {
-        const count = 1 + (Math.random() * 2 | 0);
+        const count = 2 + (Math.random() * 2 | 0);
         for (let c = 0; c < count; c++) {
             const cs = rand(0.1, 0.17) * scale;
             const ox = rand(-0.025, 0.025) * scale;
@@ -392,8 +392,8 @@ function roseSpray(x, y, z, scale, paletteIdx, delay) {
    СБОРКА БУКЕТА — 5 кустовых роз + акценты + листья
    ========================================================== */
 function buildBouquet() {
-    // 5 кустовых роз по кругу
-    const sprays = 5;
+    // 6 кустовых роз по кругу
+    const sprays = 6;
     for (let i = 0; i < sprays; i++) {
         const a = (i / sprays) * Math.PI * 2 + rand(-0.2, 0.2);
         const r = rand(0.02, 0.32);
@@ -404,8 +404,8 @@ function buildBouquet() {
         roseSpray(x, y, z, s, i % 5, 0.05 + i * 0.05);
     }
 
-    // 2 акцентные розы — крупнее
-    for (let i = 0; i < 2; i++) {
+    // 3 акцентные розы — крупнее
+    for (let i = 0; i < 3; i++) {
         const a = rand(0, Math.PI * 2);
         const r = rand(0, 0.12);
         flower(Math.cos(a) * r, rand(1.65, 1.85), Math.sin(a) * r,
@@ -413,7 +413,7 @@ function buildBouquet() {
     }
 
     // Листья между кустами
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 10; i++) {
         const a = rand(0, Math.PI * 2);
         const r = rand(0.08, 0.42);
         leafPoints(
