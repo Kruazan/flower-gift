@@ -53,22 +53,23 @@ function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 function rand(a, b) { return a + Math.random() * (b - a); }
 
 /* ==========================================================
-   ПАЛИТРА
+   ПАЛИТРА — розы: малиновые, бордовые, персиковые
    ========================================================== */
 function hexRGB(h) {
     return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 }
 const PALETTE = {
-    petalDeep:  hexRGB('#8e1e5e'),
-    petalMid:   hexRGB('#e0457b'),
-    petalLight: hexRGB('#ff8fb3'),
-    petalPeach: hexRGB('#ffc4a3'),
-    petalCream: hexRGB('#ffe9d6'),
-    leafDeep:   hexRGB('#1d5c33'),
-    leafLight:  hexRGB('#4caf6d'),
-    stem:       hexRGB('#2e7d46'),
-    ribbonA:    hexRGB('#d6336c'),
-    ribbonB:    hexRGB('#8e44ad')
+    petalDeep:  hexRGB('#7a1040'),   // глубокий бордо
+    petalMid:   hexRGB('#c9184a'),   // малина
+    petalLight: hexRGB('#ff5c8a'),   // ярко-розовый
+    petalPeach: hexRGB('#ffb38a'),   // персиковый
+    petalCream: hexRGB('#ffd9c2'),   // кремовый
+    leafDeep:   hexRGB('#14532d'),   // тёмно-зелёный
+    leafLight:  hexRGB('#4ade80'),   // светло-зелёный
+    stem:       hexRGB('#166534'),   // стебель
+    ribbonA:    hexRGB('#be185d'),   // лента малиновая
+    ribbonB:    hexRGB('#7c3aed'),   // лента фиолетовая
+    sepals:     hexRGB('#1a472a')    // чашелистики
 };
 
 function lerpRGB(a, b, t) {
@@ -80,8 +81,8 @@ function lerpRGB(a, b, t) {
    ========================================================== */
 const points = [];
 
-// Меньше точек = чётче силуэт, меньше «шума»
-const DENSITY = 45;
+// Плотность: больше = детальнее. 65 — баланс качества и FPS.
+const DENSITY = 65;
 
 function addPoint(p, n, color, glow, delay, size) {
     points.push({
@@ -89,219 +90,284 @@ function addPoint(p, n, color, glow, delay, size) {
         n: n ? [...n] : [0, 1, 0],
         color: [...color],
         glow, delay,
-        size: size !== undefined ? size : 0.035
+        size: size !== undefined ? size : 0.02
     });
 }
 
-/* ---------- Лепесток: крупная "чешуя" ---------- */
+/* ==========================================================
+   ЛЕПЕСТОК РОЗЫ — реалистичная форма
+   - Эллиптический контур с заострённым кончиком
+   - Продольная складка (центральная жилка)
+   - Поперечные морщинки (текстура лепестка)
+   - Градиент: тёмный у основания → светлый на краю
+   - Лёгкая волнистость края
+   ========================================================== */
 function petalPoints(center, normal, u, v, size, colorA, colorB, glowEdge, delay, curl, layers) {
     const nrm = V3.norm(normal);
     const nu = V3.norm(V3.sub(u, V3.scale(nrm, V3.dot(u, nrm))));
     const nv = V3.norm(V3.cross(nrm, nu));
 
     for (let layer = 0; layer < layers; layer++) {
-        const shrink = 1 - layer * 0.3;
-        const step = 1 / Math.sqrt(DENSITY) / Math.max(0.25, size * shrink);
+        const shrink = 1 - layer * 0.25;
+        const step = 1 / Math.sqrt(DENSITY) / Math.max(0.2, size * shrink);
         const r = size * shrink;
         for (let y = -r; y <= r; y += step) {
             for (let x = -r; x <= r; x += step) {
-                const nx = x / (r * 0.62), ny = y / r;
+                // Координаты в пространстве лепестка: nx ∈ [-1,1] по ширине, ny ∈ [-1,1] по длине
+                const nx = x / (r * 0.55);   // ширина уже длины — лепесток вытянут
+                const ny = y / r;
                 const d = nx * nx + ny * ny;
                 if (d > 1) continue;
-                if (ny < -0.2 && Math.abs(nx) > 0.4 + (ny + 0.2) * 0.6) continue;
 
-                const wobble = Math.sin(x * 6 + y * 5 + layer * 2) * 0.03;
+                // Вырез у основания (где лепесток крепится к чашелистику)
+                if (ny < -0.3) {
+                    const cutW = 0.3 + (ny + 0.3) * 0.9;
+                    if (Math.abs(nx) > cutW) continue;
+                }
+                // Заострённый кончик: сужаем на ny > 0.6
+                if (ny > 0.6 && Math.abs(nx) > (1 - ny) * 0.8) continue;
+
+                // Продольная складка: приподнята по центру (nx≈0)
+                const fold = Math.exp(-nx * nx * 8) * 0.015;
+                // Поперечные морщинки: синусоидальные складки
+                const wrinkles = Math.sin(ny * 12 + layer * 2) * 0.008 * (1 - Math.abs(nx));
+                // Волнение края
+                const edgeWobble = Math.sin(Math.atan2(ny, nx) * 7) * 0.02;
+
                 const cu = Math.sin((ny + 1) * Math.PI * 0.5) * curl;
                 const pos = V3.add(center,
-                    V3.add(V3.scale(nu, x * (1 + wobble)),
-                           V3.add(V3.scale(nv, y), V3.scale(nrm, cu + layer * 0.008))));
+                    V3.add(V3.scale(nu, x * (1 + edgeWobble)),
+                           V3.add(V3.scale(nv, y),
+                                  V3.scale(nrm, cu + fold + wrinkles + layer * 0.01))));
 
-                const edge = Math.pow(Math.max(0, d - 0.4) / 0.6, 1.2);
-                const col = lerpRGB(colorA, colorB, Math.min(1, edge * 1.5 + rand(0, 0.2)));
-                addPoint(pos, [nx, ny, 1], col, edge * glowEdge, delay + rand(0, 0.06), size * 0.45);
+                // Цвет: градиент от основания (тёмный) к краю (светлый)
+                const edge = Math.pow(Math.max(0, d - 0.35) / 0.65, 1.1);
+                // Текстура: тонкие полосы по длине лепестка
+                const veins = 0.92 + 0.08 * Math.sin(ny * 20);
+                const col = lerpRGB(colorA, colorB, Math.min(1, edge * 1.3 + rand(0, 0.15)));
+                const colShaded = [col[0] * veins, col[1] * veins, col[2] * veins];
+
+                // Нормаль: базовая + рельеф складок
+                const nrmX = nx * 0.3 + Math.cos(ny * 12) * 0.15;
+                const nrmY = ny * 0.2;
+                addPoint(pos, [nrmX, nrmY, 1], colShaded, edge * glowEdge, delay + rand(0, 0.05), size * 0.35);
             }
         }
     }
 }
 
-/* ---------- Цветок: роза ----------
-   3 кольца лепестков — простая, читаемая форма. */
+/* ==========================================================
+   ЦВЕТОК РОЗЫ — 5 колец лепестков + чашелистики + сердцевина
+   ========================================================== */
 function flower(cx, cy, cz, scale, paletteIdx, delay) {
     const palettes = [
         { deep: PALETTE.petalDeep,  mid: PALETTE.petalMid,  light: PALETTE.petalLight, peach: PALETTE.petalPeach },
         { deep: PALETTE.petalMid,   mid: PALETTE.petalLight, light: PALETTE.petalPeach, peach: PALETTE.petalCream },
         { deep: PALETTE.petalDeep,  mid: PALETTE.petalPeach, light: PALETTE.petalCream, peach: PALETTE.petalLight },
-        { deep: hexRGB('#b03060'),  mid: PALETTE.petalPeach, light: PALETTE.petalCream, peach: PALETTE.petalLight },
-        { deep: hexRGB('#c2185b'),  mid: PALETTE.petalLight, light: PALETTE.petalPeach, peach: PALETTE.petalCream }
+        { deep: hexRGB('#9d174d'),  mid: PALETTE.petalLight, light: PALETTE.petalPeach, peach: PALETTE.petalCream },
+        { deep: hexRGB('#be185d'),  mid: PALETTE.petalPeach, light: PALETTE.petalCream, peach: PALETTE.petalLight }
     ];
     const pal = palettes[paletteIdx % palettes.length];
-    const rings = 3;
+    const rings = 5;
 
+    // Чашелистики — зелёные «звёздочки» под бутоном
+    const sepals = 5;
+    for (let i = 0; i < sepals; i++) {
+        const a = (i / sepals) * Math.PI * 2 + 0.3;
+        const radial = [Math.cos(a), 0, Math.sin(a)];
+        const tangent = [-Math.sin(a), 0, Math.cos(a)];
+        const up = [0, 1, 0];
+        const centerLocal = V3.add([cx, cy - 0.02 * scale, cz],
+            V3.scale(radial, 0.03 * scale));
+        // чашелистик смотрит вниз и наружу
+        const nrm = V3.norm(V3.add(V3.scale(up, -0.3), V3.scale(radial, 0.7)));
+        const u = V3.norm(V3.cross(tangent, nrm));
+        const v = V3.norm(V3.cross(nrm, u));
+        petalPoints(centerLocal, nrm, u, v, 0.12 * scale, PALETTE.sepals, PALETTE.leafDeep,
+            0.2, delay - 0.02, 0.15, 1);
+    }
+
+    // Лепестки: от центра (ring=0) к краю (ring=rings-1)
     for (let ring = rings - 1; ring >= 0; ring--) {
-        const t = ring / (rings - 1);
-        const petals = ring === 0 ? 1 : 5 + ring * 3;
-        const tiltBase = ring === 0 ? 0 : 0.5 + t * 0.6;
-        const size = (0.22 - t * 0.05) * scale;
-        const layers = ring === 0 ? 2 : 1;
+        const t = ring / (rings - 1);   // 0 = центр, 1 = край
+        const petals = ring === 0 ? 1 : 6 + ring * 2;
+        // Раскрытие: внутренние кольца почти вертикальны, внешние — горизонтальны
+        const tiltBase = ring === 0 ? 0.1 : 0.4 + t * 0.6;
+        // Размер: внешние лепестки крупнее
+        const size = (0.14 + t * 0.08) * scale;
+        const layers = ring < 2 ? 2 : 1;
 
         for (let i = 0; i < petals; i++) {
-            const a = (i / petals) * Math.PI * 2 + ring * 0.7 + rand(-0.04, 0.04);
+            const a = (i / petals) * Math.PI * 2 + ring * 0.85 + rand(-0.05, 0.05);
             const radial = [Math.cos(a), 0, Math.sin(a)];
             const tangent = [-Math.sin(a), 0, Math.cos(a)];
             const up = [0, 1, 0];
 
-            const ringOffset = (0.015 + t * 0.035) * scale;
-            const centerLocal = V3.add([cx, cy + Math.sin(a * 2) * 0.004, cz],
+            // Смещение от центра: внутренние кольца плотнее
+            const ringOffset = (0.005 + t * 0.03) * scale;
+            const centerLocal = V3.add([cx, cy + Math.sin(a * 2.5) * 0.004, cz],
                 V3.scale(radial, ringOffset));
 
+            // Нормаль: от центра вверх и наружу
             const nrm = V3.norm(V3.add(V3.scale(up, Math.cos(tiltBase)), V3.scale(radial, Math.sin(tiltBase))));
             const u = V3.norm(V3.cross(tangent, nrm));
             const v = V3.norm(V3.cross(nrm, u));
 
-            const colA = lerpRGB(pal.deep, pal.mid, t * 0.7);
+            // Цвет: от глубокого в центре к светлому на краю
+            const colA = lerpRGB(pal.deep, pal.mid, t * 0.8);
             const colB = lerpRGB(pal.light, pal.peach, t);
             petalPoints(centerLocal, nrm, u, v, size, colA, colB,
-                0.3 + t * 0.7,
-                delay + ring * 0.05 + i * 0.006,
-                0.12 + t * 0.3,
+                0.4 + t * 0.6,   // glow: края ярче
+                delay + ring * 0.04 + i * 0.008,
+                0.15 + t * 0.35, // curl: края сильнее закручены
                 layers);
         }
     }
 
-    // сердцевина
-    for (let i = 0; i < 40; i++) {
-        const a = rand(0, Math.PI * 2), r = rand(0, 0.04 * scale);
-        const p = [cx + Math.cos(a) * r, cy + rand(-0.003, 0.008) * scale, cz + Math.sin(a) * r];
+    // Сердцевина: тугой центр с яркими точками
+    for (let i = 0; i < 70; i++) {
+        const a = rand(0, Math.PI * 2), r = rand(0, 0.045 * scale);
+        const p = [cx + Math.cos(a) * r, cy + rand(-0.004, 0.01) * scale, cz + Math.sin(a) * r];
         const col = lerpRGB(pal.light, pal.peach, Math.random());
-        addPoint(p, [0, 1, 0], col, 0.8, delay, 0.03);
+        addPoint(p, [0, 1, 0], col, 0.9, delay, 0.018);
     }
 }
 
-/* ---------- Стебель ---------- */
+/* ==========================================================
+   СТЕБЕЛЬ — цилиндр с текстурой
+   ========================================================== */
 function stemPoints(x0, z0, x1, z1, yTop, yBot, thick, delay) {
     const dir = V3.norm([x1 - x0, yTop - yBot, z1 - z0]);
     const side = V3.norm(V3.cross(dir, [0, 1, 0]));
     const side2 = V3.cross(dir, side);
     const len = V3.len([x1 - x0, yTop - yBot, z1 - z0]);
-    const step = 1 / Math.sqrt(DENSITY * 2.5);
+    const step = 1 / Math.sqrt(DENSITY * 2);
 
     for (let t = 0; t <= 1; t += step / len) {
         const p = [x0 + (x1 - x0) * t, yBot + (yTop - yBot) * t, z0 + (z1 - z0) * t];
-        for (let a = 0; a < Math.PI * 2; a += 0.7) {
+        for (let a = 0; a < Math.PI * 2; a += 0.5) {
             const off = V3.add(V3.scale(side, Math.cos(a) * thick), V3.scale(side2, Math.sin(a) * thick));
             const nrm = V3.norm(off);
-            const shade = 0.6 + 0.4 * Math.sin(a);
-            const col = lerpRGB(PALETTE.stem, PALETTE.leafDeep, rand(0, 0.2));
+            const shade = 0.55 + 0.45 * Math.sin(a);
+            const col = lerpRGB(PALETTE.stem, PALETTE.leafDeep, rand(0, 0.3));
             addPoint(V3.add(p, off), nrm,
-                [col[0] * shade, col[1] * shade, col[2] * shade], 0.03, delay + t * 0.1, 0.025);
+                [col[0] * shade, col[1] * shade, col[2] * shade], 0.03, delay + t * 0.1, 0.015);
         }
     }
 }
 
-/* ---------- Лист ---------- */
+/* ==========================================================
+   ЛИСТ — вытянутая «капля» с центральной жилкой
+   ========================================================== */
 function leafPoints(base, angle, len, wid, delay) {
-    const dir = [Math.cos(angle), 0.45 + rand(-0.06, 0.1), Math.sin(angle)];
+    const dir = [Math.cos(angle), 0.5 + rand(-0.08, 0.12), Math.sin(angle)];
     const d = V3.norm(dir);
     const side = V3.norm(V3.cross(d, [0, 1, 0]));
     const side2 = V3.cross(d, side);
     const step = 1 / Math.sqrt(DENSITY);
 
     for (let t = 0; t <= 1; t += step / len) {
-        const w = wid * Math.sin(Math.PI * Math.min(1, t * 1.0)) * (1 - t * 0.15);
+        const w = wid * Math.sin(Math.PI * Math.min(1, t * 1.05)) * (1 - t * 0.2);
         for (let s = -w; s <= w; s += step) {
-            const cup = (s / (wid || 1)) ** 2 * 0.025;
+            const cup = (s / (wid || 1)) ** 2 * 0.03;
             const p = V3.add(base,
                 V3.add(V3.scale(d, t * len),
                        V3.add(V3.scale(side, s), V3.scale(side2, -cup))));
-            const nrm = V3.norm(V3.add([0, 1, 0], V3.scale(d, -0.3)));
+            const nrm = V3.norm(V3.add([0, 1, 0], V3.scale(d, -0.35)));
             const tcol = t < 0.5 ? PALETTE.leafDeep : PALETTE.leafLight;
-            const col = lerpRGB(tcol, PALETTE.leafLight, rand(0, 0.25));
-            addPoint(p, nrm, col, 0.15 + t * 0.12, delay + t * 0.12, 0.03);
+            const col = lerpRGB(tcol, PALETTE.leafLight, rand(0, 0.3));
+            addPoint(p, nrm, col, 0.18 + t * 0.15, delay + t * 0.12, 0.02);
         }
     }
 }
 
-/* ---------- Упаковка ---------- */
+/* ==========================================================
+   УПАКОВКА — конус с складками + ленты + бантик
+   ========================================================== */
 function wrapperPoints(delay) {
     const layers = [
         { r: 0.55, h: 1.05, col: lerpRGB(hexRGB('#e8b4c8'), PALETTE.ribbonA, 0.4) },
         { r: 0.44, h: 0.8, col: lerpRGB(hexRGB('#f5d0dc'), PALETTE.petalPeach, 0.5) }
     ];
     for (const L of layers) {
-        const step = 1 / Math.sqrt(DENSITY * 1.5);
+        const step = 1 / Math.sqrt(DENSITY * 1.3);
         for (let y = -L.h; y <= 0; y += step) {
             const rr = L.r * (1 + y / L.h * 0.8);
-            const segs = Math.max(8, (Math.PI * 2 * rr) / step);
+            const segs = Math.max(10, (Math.PI * 2 * rr) / step);
             for (let i = 0; i < segs; i++) {
                 const a = (i / segs) * Math.PI * 2;
-                const crease = 0.5 + 0.5 * Math.sin(a * 6 + y * 4);
+                const crease = 0.5 + 0.5 * Math.sin(a * 8 + y * 5);
                 const p = [Math.cos(a) * rr, y, Math.sin(a) * rr];
-                const nrm = [Math.cos(a), 0.25, Math.sin(a)];
-                const col = lerpRGB(L.col, [255, 255, 255], crease * 0.15);
-                addPoint(p, nrm, col, 0.08 + crease * 0.1, delay + Math.abs(y) * 0.12, 0.028);
+                const nrm = [Math.cos(a), 0.3, Math.sin(a)];
+                const col = lerpRGB(L.col, [255, 255, 255], crease * 0.2);
+                addPoint(p, nrm, col, 0.1 + crease * 0.15, delay + Math.abs(y) * 0.12, 0.02);
             }
         }
     }
+    // Ленты
     for (let k = 0; k < 3; k++) {
         const a0 = k * (Math.PI * 2 / 3) + 0.4;
-        for (let t = -1.1; t <= 0; t += 0.02) {
-            for (let w = -0.035; w <= 0.035; w += 0.02) {
+        for (let t = -1.1; t <= 0; t += 0.015) {
+            for (let w = -0.03; w <= 0.03; w += 0.015) {
                 const rr = 0.55 * (1 + t / 1.05 * 0.8) + w;
-                const a = a0 + t * 0.8;
+                const a = a0 + t * 0.85;
                 const p = [Math.cos(a) * rr, t, Math.sin(a) * rr];
                 const col = k % 2 ? PALETTE.ribbonA : PALETTE.ribbonB;
-                const shade = 0.65 + 0.35 * Math.sin(t * 8);
+                const shade = 0.7 + 0.3 * Math.sin(t * 9);
                 addPoint(p, [Math.cos(a), 0, Math.sin(a)],
-                    [col[0] * shade, col[1] * shade, col[2] * shade], 0.25, 0.5 + Math.abs(t) * 0.1, 0.025);
+                    [col[0] * shade, col[1] * shade, col[2] * shade], 0.3, 0.5 + Math.abs(t) * 0.1, 0.018);
             }
         }
     }
-    for (let i = 0; i < 60; i++) {
-        const a = rand(0, Math.PI * 2), r = rand(0.02, 0.14);
+    // Бантик
+    for (let i = 0; i < 70; i++) {
+        const a = rand(0, Math.PI * 2), r = rand(0.02, 0.13);
         const p = [Math.cos(a) * r, rand(-0.02, 0.04), Math.sin(a) * r];
         const col = i % 2 ? PALETTE.ribbonA : PALETTE.ribbonB;
-        addPoint(p, [0, 1, 0], col, 0.4, 0.55, 0.025);
+        addPoint(p, [0, 1, 0], col, 0.5, 0.55, 0.02);
     }
 }
 
-/* ---------- Кустовая роза ---------- */
+/* ==========================================================
+   КУСТОВАЯ РОЗА — ветка с множеством мелких цветков
+   ========================================================== */
 function roseSpray(x, y, z, scale, paletteIdx, delay) {
-    const h = rand(0.35, 0.55) * scale;
+    const h = rand(0.4, 0.6) * scale;
     const bendX = rand(-0.15, 0.15) * scale;
     const bendZ = rand(-0.15, 0.15) * scale;
 
-    // стебель
-    const segs = 2;
+    // Главный стебель — изогнутый
+    const segs = 3;
     let px = x, py = y, pz = z;
     for (let s = 0; s < segs; s++) {
         const t = (s + 1) / segs;
         const nx = x + bendX * t * t;
         const nz = z + bendZ * t * t;
         const ny = y - h * t;
-        stemPoints(px, pz, nx, nz, ny, py, 0.01 * scale + 0.004, delay * 0.3 + s * 0.03);
+        stemPoints(px, pz, nx, nz, ny, py, 0.008 * scale + 0.004, delay * 0.3 + s * 0.03);
         px = nx; py = ny; pz = nz;
     }
 
-    // 2-3 боковые ветки
-    const sideBranches = 2 + (Math.random() * 2 | 0);
+    // Боковые веточки — 3-4
+    const sideBranches = 3 + (Math.random() * 2 | 0);
     const branchTips = [];
     for (let b = 0; b < sideBranches; b++) {
         const ba = rand(0, Math.PI * 2);
-        const bl = rand(0.1, 0.25) * scale;
+        const bl = rand(0.12, 0.28) * scale;
         const bx = x + Math.cos(ba) * bl;
         const bz = z + Math.sin(ba) * bl;
-        const by = y - h * rand(0.2, 0.6);
-        stemPoints(x, z, bx, bz, by, y - h * 0.05, 0.006 * scale + 0.003, delay * 0.3 + 0.05);
+        const by = y - h * rand(0.2, 0.65);
+        stemPoints(x, z, bx, bz, by, y - h * 0.08, 0.005 * scale + 0.003, delay * 0.3 + 0.05);
         branchTips.push([bx, by, bz]);
     }
-    branchTips.push([x + bendX, y - h, z + bendZ]);
+    branchTips.push([x + bendX, y - h, z + bendZ]); // верхушка
 
-    // листья
-    const leafCount = 3 + (Math.random() * 3 | 0);
+    // Листья — 4-6
+    const leafCount = 4 + (Math.random() * 3 | 0);
     for (let l = 0; l < leafCount; l++) {
         const la = rand(0, Math.PI * 2);
-        const ly = y - h * rand(0.1, 0.7);
-        const lr = rand(0.02, 0.06) * scale;
+        const ly = y - h * rand(0.1, 0.75);
+        const lr = rand(0.02, 0.05) * scale;
         leafPoints(
             [x + Math.cos(la) * lr, ly, z + Math.sin(la) * lr],
             la, rand(0.15, 0.3) * scale, rand(0.06, 0.1) * scale,
@@ -309,59 +375,61 @@ function roseSpray(x, y, z, scale, paletteIdx, delay) {
         );
     }
 
-    // цветки
+    // Цветки — 1-3 на ветку
     for (const [tx, ty, tz] of branchTips) {
         const count = 1 + (Math.random() * 2 | 0);
         for (let c = 0; c < count; c++) {
-            const cs = rand(0.1, 0.18) * scale;
-            const ox = rand(-0.03, 0.03) * scale;
-            const oz = rand(-0.03, 0.03) * scale;
-            const oy = rand(-0.02, 0.03) * scale;
-            flower(tx + ox, ty + oy, tz + oz, cs, paletteIdx + (Math.random() * 3 | 0), delay + rand(0.1, 0.25));
+            const cs = rand(0.1, 0.17) * scale;
+            const ox = rand(-0.025, 0.025) * scale;
+            const oz = rand(-0.025, 0.025) * scale;
+            const oy = rand(-0.02, 0.025) * scale;
+            flower(tx + ox, ty + oy, tz + oz, cs, paletteIdx + (Math.random() * 3 | 0), delay + rand(0.08, 0.2));
         }
     }
 }
 
-/* ---------- Сборка ---------- */
+/* ==========================================================
+   СБОРКА БУКЕТА — 5 кустовых роз + акценты + листья
+   ========================================================== */
 function buildBouquet() {
-    // 5 кустовых роз — меньше, но крупнее
+    // 5 кустовых роз по кругу
     const sprays = 5;
     for (let i = 0; i < sprays; i++) {
         const a = (i / sprays) * Math.PI * 2 + rand(-0.2, 0.2);
-        const r = rand(0.02, 0.35);
+        const r = rand(0.02, 0.32);
         const x = Math.cos(a) * r;
         const z = Math.sin(a) * r;
-        const y = rand(1.15, 1.55);
-        const s = rand(0.85, 1.15);
+        const y = rand(1.1, 1.5);
+        const s = rand(0.8, 1.1);
         roseSpray(x, y, z, s, i % 5, 0.05 + i * 0.05);
     }
 
-    // 2 акцентные розы
+    // 2 акцентные розы — крупнее
     for (let i = 0; i < 2; i++) {
         const a = rand(0, Math.PI * 2);
-        const r = rand(0, 0.15);
-        flower(Math.cos(a) * r, rand(1.7, 1.9), Math.sin(a) * r,
-            rand(0.35, 0.5), i % 5, 0.45 + i * 0.06);
+        const r = rand(0, 0.12);
+        flower(Math.cos(a) * r, rand(1.65, 1.85), Math.sin(a) * r,
+            rand(0.32, 0.48), i % 5, 0.4 + i * 0.05);
     }
 
-    // листья
-    for (let i = 0; i < 6; i++) {
+    // Листья между кустами
+    for (let i = 0; i < 7; i++) {
         const a = rand(0, Math.PI * 2);
-        const r = rand(0.08, 0.45);
+        const r = rand(0.08, 0.42);
         leafPoints(
-            [Math.cos(a) * r, rand(-0.6, -0.1), Math.sin(a) * r],
-            a, rand(0.4, 0.65), rand(0.12, 0.18),
-            0.08 + Math.random() * 0.12
+            [Math.cos(a) * r, rand(-0.55, -0.08), Math.sin(a) * r],
+            a, rand(0.4, 0.6), rand(0.12, 0.18),
+            0.07 + Math.random() * 0.1
         );
     }
 
-    wrapperPoints(0.45);
+    wrapperPoints(0.42);
 }
 
 buildBouquet();
 
 /* ==========================================================
-   ASCII-РЕНДЕРЕР
+   ASCII-РЕНДЕРЕР С Z-БУФЕРОМ
    ========================================================== */
 const canvas = document.getElementById('scene');
 const ctx = canvas.getContext('2d');
@@ -369,10 +437,11 @@ const ctx = canvas.getContext('2d');
 let COLS = 0, ROWS = 0, CELL_W = 0, CELL_H = 0;
 let bufZ = null, bufR = null, bufG = null, bufB = null;
 
-// Меньше символов = крупнее каждый = читаемый силуэт
-const CHARS = '.,:;irsXA253hMHGS#9B&@';
+// Плотные символы для градации яркости
+const CHARS = '@%#*+=-:. ';  // от яркого к тёмному
+const CHARS_DENSE = '█▓▒░·'; // альтернатива для очень ярких участков
 const LIGHT_DIR = V3.norm([-0.5, 0.8, 0.6]);
-const AMBIENT = 0.38;
+const AMBIENT = 0.4;
 
 function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -380,11 +449,10 @@ function resize() {
     canvas.height = Math.floor(innerHeight * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Ячейка ~3.5px — очень мелкая сетка, много колонок.
-    // innerWidth/220 → на телефоне ~250 колонок, символы ~2px.
-    // Это даёт «высокое разрешение» ASCII-арта.
-    CELL_W = Math.max(3, Math.floor(innerWidth / 220));
-    CELL_H = Math.floor(CELL_W * 1.5);
+    // Ячейка ~3px — очень мелкая, много колонок.
+    // innerWidth/250 → на телефоне ~280 колонок, символы ~1.8px.
+    CELL_W = Math.max(3, Math.floor(innerWidth / 250));
+    CELL_H = Math.floor(CELL_W * 1.4);
     COLS = Math.ceil(innerWidth / CELL_W);
     ROWS = Math.ceil(innerHeight / CELL_H);
 
@@ -401,12 +469,12 @@ window.addEventListener('resize', resize);
 
 /* ---------- Камера ---------- */
 const cam = {
-    yaw: 0.7,
-    pitch: -0.1,
+    yaw: 0.8,
+    pitch: -0.08,
     velYaw: 0, velPitch: 0,
     zoom: 1,
-    dist: 5.8,
-    target: [0, 0.35, 0]
+    dist: 5.5,
+    target: [0, 0.4, 0]
 };
 let bloom = 0;
 let bloomTarget = 0;
@@ -449,10 +517,10 @@ canvas.addEventListener('pointermove', (e) => {
     const dt = Math.max(1, now - lastT);
     const dx = e.clientX - lastX, dy = e.clientY - lastY;
 
-    cam.yaw += dx * 0.005;
-    cam.pitch = clamp(cam.pitch + dy * 0.004, -0.9, 0.9);
-    cam.velYaw = (dx * 0.005) / (dt / 1000) * 0.3;
-    cam.velPitch = (dy * 0.004) / (dt / 1000) * 0.3;
+    cam.yaw += dx * 0.004;
+    cam.pitch = clamp(cam.pitch + dy * 0.0035, -0.9, 0.9);
+    cam.velYaw = (dx * 0.004) / (dt / 1000) * 0.3;
+    cam.velPitch = (dy * 0.0035) / (dt / 1000) * 0.3;
 
     lastX = e.clientX; lastY = e.clientY; lastT = now;
 });
@@ -473,11 +541,12 @@ canvas.addEventListener('wheel', (e) => {
 let autoYaw = 0;
 
 /* ==========================================================
-   РЕНДЕР
+   РЕНДЕР-КАДР
    ========================================================== */
-const FOV = 2.9;
+const FOV = 3.0;
 
 function render(t) {
+    /* --- инерция --- */
     if (!dragging) {
         cam.yaw += cam.velYaw * 0.016;
         cam.pitch = clamp(cam.pitch + cam.velPitch * 0.016, -0.9, 0.9);
@@ -486,15 +555,17 @@ function render(t) {
         if (Math.abs(cam.velYaw) < 0.0003) cam.velYaw = 0;
         if (Math.abs(cam.velPitch) < 0.0003) cam.velPitch = 0;
     }
-    autoYaw += 0.0013;
+    autoYaw += 0.0012;
 
+    /* --- раскрытие --- */
     bloom += (bloomTarget - bloom) * 0.04;
     if (Math.abs(bloomTarget - bloom) < 0.001) bloom = bloomTarget;
 
-    const breathe = 1 + Math.sin(t * 0.001) * 0.005;
+    const breathe = 1 + Math.sin(t * 0.0009) * 0.004;
     const dist = (cam.dist / cam.zoom) * breathe;
 
-    const viewYaw = cam.yaw + autoYaw * 0.18;
+    /* --- камера --- */
+    const viewYaw = cam.yaw + autoYaw * 0.15;
     const viewPitch = cam.pitch;
 
     const campos = [
@@ -507,26 +578,28 @@ function render(t) {
     const right = V3.norm(V3.cross(fwd, worldUp));
     const up = V3.cross(right, fwd);
 
+    /* --- z-буфер --- */
     bufZ.fill(1e9);
 
-    const f = (Math.min(COLS, ROWS) * CELL_W) / FOV * cam.zoom * 0.8;
+    const f = (Math.min(COLS, ROWS) * CELL_W) / FOV * cam.zoom * 0.75;
     const cxm = COLS / 2, cym = ROWS / 2;
     const light = LIGHT_DIR;
 
+    /* --- проход по точкам --- */
     for (let i = 0; i < points.length; i++) {
         const pt = points[i];
 
-        /* --- раскрытие --- */
+        /* --- раскрытие букета --- */
         const k = bloomEase(pt.delay);
         let px = pt.p[0], py = pt.p[1], pz = pt.p[2];
-        px *= (0.1 + 0.9 * k);
-        py = 0.28 + (py - 0.28) * (0.05 + 0.95 * k) + Math.sin(t * 0.0016 + i) * 0.0025 * k;
-        pz *= (0.1 + 0.9 * k);
-        const sway = k * (1 - k) * 3;
-        px += Math.sin(t * 0.0008 + i * 0.5) * 0.004 * sway;
-        pz += Math.cos(t * 0.001 + i * 0.7) * 0.004 * sway;
+        px *= (0.08 + 0.92 * k);
+        py = 0.25 + (py - 0.25) * (0.03 + 0.97 * k) + Math.sin(t * 0.0015 + i) * 0.002 * k;
+        pz *= (0.08 + 0.92 * k);
+        const sway = k * (1 - k) * 2.5;
+        px += Math.sin(t * 0.0007 + i * 0.4) * 0.003 * sway;
+        pz += Math.cos(t * 0.0009 + i * 0.6) * 0.003 * sway;
 
-        /* --- view --- */
+        /* --- view-трансформация --- */
         const wx = px - campos[0];
         const wy = py - campos[1];
         const wz = pz - campos[2];
@@ -540,16 +613,16 @@ function render(t) {
         const sx = cxm + (vx / vz) * f;
         const sy = cym - (vy / vz) * f;
 
-        /* --- размер пятна --- */
-        const worldSize = pt.size || 0.03;
+        /* --- размер пятна на экране --- */
+        const worldSize = pt.size || 0.02;
         const projSize = (worldSize / vz) * f;
         const cover = Math.max(1, Math.ceil(projSize / CELL_W));
-        const maxCover = Math.min(cover, 4);
+        const maxCover = Math.min(cover, 3);
 
         const xi0 = sx | 0, yi0 = sy | 0;
         if (xi0 < -maxCover || xi0 >= COLS + maxCover || yi0 < -maxCover || yi0 >= ROWS + maxCover) continue;
 
-        /* --- свет --- */
+        /* --- освещение --- */
         const nView = [
             V3.dot(pt.n, right),
             V3.dot(pt.n, up),
@@ -562,15 +635,15 @@ function render(t) {
         ];
 
         const ndl = Math.max(0, nView[0] * lView[0] + nView[1] * lView[1] + nView[2] * lView[2]);
-        const rim = Math.pow(1 - Math.max(0, ndl), 1.8);
-        const intensity = AMBIENT + ndl * 0.65 + rim * 0.45 + pt.glow * 0.25;
-        const shade = clamp(intensity, 0.1, 1.4);
-        const fog = clamp(1.35 - vz * 0.045, 0.35, 1);
+        const rim = Math.pow(1 - Math.max(0, ndl), 1.6);
+        const intensity = AMBIENT + ndl * 0.6 + rim * 0.4 + pt.glow * 0.2;
+        const shade = clamp(intensity, 0.08, 1.3);
+        const fog = clamp(1.4 - vz * 0.04, 0.4, 1);
         const cr = clamp(pt.color[0] * shade * fog, 0, 255);
         const cg = clamp(pt.color[1] * shade * fog, 0, 255);
         const cb = clamp(pt.color[2] * shade * fog, 0, 255);
 
-        /* --- z-буфер --- */
+        /* --- запись в z-буфер --- */
         for (let dy = -maxCover; dy <= maxCover; dy++) {
             for (let dx = -maxCover; dx <= maxCover; dx++) {
                 if (dx * dx + dy * dy > maxCover * maxCover) continue;
@@ -578,8 +651,8 @@ function render(t) {
                 if (xi < 0 || xi >= COLS || yi < 0 || yi >= ROWS) continue;
                 const ci = yi * COLS + xi;
                 if (vz >= bufZ[ci]) continue;
-                const falloff = 1 - Math.sqrt(dx * dx + dy * dy) / (maxCover + 0.4);
-                const f2 = clamp(falloff, 0.2, 1);
+                const falloff = 1 - Math.sqrt(dx * dx + dy * dy) / (maxCover + 0.3);
+                const f2 = clamp(falloff, 0.15, 1);
                 bufZ[ci] = vz;
                 bufR[ci] = clamp(cr * f2, 0, 255);
                 bufG[ci] = clamp(cg * f2, 0, 255);
@@ -596,7 +669,7 @@ function render(t) {
     drawGlyphs();
 }
 
-/* ---- ASCII ---- */
+/* ---- ASCII-отрисовка ---- */
 const glyphList = [];
 function drawGlyphs() {
     glyphList.length = 0;
@@ -609,10 +682,9 @@ function drawGlyphs() {
     }
     if (glyphList.length === 0) return;
 
-    // шрифт: символ ~90% ширины ячейки — мелко, но читаемо.
-    // Courier New ширина ≈ 0.6em → fontSize = CELL_W * 0.9 / 0.6 = CELL_W * 1.5.
-    // При CELL_W=4px → fontSize=6px, ширина символа ≈ 3.6px < 4px. Хорошо.
-    const fontSize = CELL_W * 1.5;
+    // Шрифт: символ ~85% ширины ячейки.
+    // Courier New ширина ≈ 0.6em → fontSize = CELL_W * 0.85 / 0.6 = CELL_W * 1.42.
+    const fontSize = CELL_W * 1.42;
     ctx.font = `${fontSize}px 'Courier New', 'Lucida Console', monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -620,6 +692,7 @@ function drawGlyphs() {
 
     for (const i of glyphList) {
         const lum = (bufR[i] * 0.3 + bufG[i] * 0.6 + bufB[i] * 0.1) / 255;
+        // Яркие участки → плотные символы (@#%), тёмные → разреженные (.·)
         const chIdx = clamp((lum * (CHARS.length - 1)) | 0, 0, CHARS.length - 1);
         const x = (i % COLS) * CELL_W + CELL_W * 0.5;
         const y = ((i / COLS) | 0) * CELL_H + CELL_H * 0.5;
@@ -628,7 +701,7 @@ function drawGlyphs() {
     }
 }
 
-/* easeOutBack */
+/* easeOutBack для раскрытия */
 function bloomEase(delay) {
     const t = clamp((bloom - delay * 0.75) / 0.25, 0, 1);
     const c1 = 1.70158, c3 = c1 + 1;
@@ -636,7 +709,7 @@ function bloomEase(delay) {
 }
 
 /* ==========================================================
-   СТАРТ + МУЗЫКА
+   СТАРТОВЫЙ ЭКРАН + МУЗЫКА
    ========================================================== */
 const intro = document.getElementById('intro');
 const openBtn = document.getElementById('open-btn');
@@ -690,7 +763,7 @@ openBtn.addEventListener('click', () => {
 });
 
 /* ==========================================================
-   ЦИКЛ
+   ГЛАВНЫЙ ЦИКЛ
    ========================================================== */
 function loop(t) {
     render(t);
