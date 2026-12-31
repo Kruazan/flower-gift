@@ -30,7 +30,7 @@ function haptic() {
 })();
 
 /* ==========================================================
-   МАТЕМАТИКА: векторы, матрицы
+   МАТЕМАТИКА: векторы
    ========================================================== */
 const V3 = {
     add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
@@ -42,12 +42,11 @@ const V3 = {
         a[2] * b[0] - a[0] * b[2],
         a[0] * b[1] - a[1] * b[0]
     ],
-    len: (a) => Math.hypot(a[0], a[1], a[2]),
     norm: (a) => {
         const l = Math.hypot(a[0], a[1], a[2]) || 1;
         return [a[0] / l, a[1] / l, a[2] / l];
     },
-    lerp: (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+    len: (a) => Math.hypot(a[0], a[1], a[2])
 };
 
 function rotY(p, a) {
@@ -62,16 +61,15 @@ function rotX(p, a) {
 /* ==========================================================
    ПАЛИТРА
    ========================================================== */
-// [R,G,B] — глубокие/светлые оттенки; edge — усиление подсветки краёв
 function hexRGB(h) {
     return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 }
 const PALETTE = {
-    petalDeep:  hexRGB('#8e1e5e'),   // малиново-бордовый
-    petalMid:   hexRGB('#e0457b'),   // малина
-    petalLight: hexRGB('#ff8fb3'),   // розовый
-    petalPeach: hexRGB('#ffc4a3'),   // персиковый
-    petalCream: hexRGB('#ffe9d6'),   // кремовый
+    petalDeep:  hexRGB('#8e1e5e'),
+    petalMid:   hexRGB('#e0457b'),
+    petalLight: hexRGB('#ff8fb3'),
+    petalPeach: hexRGB('#ffc4a3'),
+    petalCream: hexRGB('#ffe9d6'),
     leafDeep:   hexRGB('#1d5c33'),
     leafLight:  hexRGB('#4caf6d'),
     stem:       hexRGB('#2e7d46'),
@@ -84,23 +82,19 @@ function lerpRGB(a, b, t) {
 }
 
 /* ==========================================================
-   ГЕНЕРАЦИЯ БУКЕТА — облако «точек» (пикселей ASCII)
+   ГЕНЕРАЦИЯ БУКЕТА — облако точек
    ========================================================== */
-// Каждая точка: { p:[x,y,z], n:[nx,ny,nz], color:[r,g,b], glow:0..1, delay:0..1 }
 const points = [];
 
 function rand(a, b) { return a + Math.random() * (b - a); }
-function pick(arr) { return arr[(Math.random() * arr.length) | 0]; }
 
-// Плотность точек на единицу площади (зависит от размера "пикселя")
 const DENSITY = 42;
 
 function addPoint(p, n, color, glow, delay) {
     points.push({ p: [p[0], p[1], p[2]], n: n ? [...n] : [0, 1, 0], color: [...color], glow, delay });
 }
 
-/* ---------- Лепесток (плоская "чешуя" в локальных координатах) ---------- */
-// center, normal (нормаль плоскости), u/v — оси, size — радиус, curl — закрученность
+/* ---------- Лепесток ---------- */
 function petalPoints(center, normal, u, v, size, colorA, colorB, glowEdge, delay, curl, layers) {
     const nrm = V3.norm(normal);
     const nu = V3.norm(V3.sub(u, V3.scale(nrm, V3.dot(u, nrm))));
@@ -112,28 +106,26 @@ function petalPoints(center, normal, u, v, size, colorA, colorB, glowEdge, delay
         const r = size * shrink;
         for (let y = -r; y <= r; y += step) {
             for (let x = -r; x <= r; x += step) {
-                // форма лепестка: эллипс с зауженным основанием
                 const nx = x / (r * 0.62), ny = y / r;
                 const d = nx * nx + ny * ny;
                 if (d > 1) continue;
-                if (ny < -0.35 && Math.abs(nx) > 0.35 + (ny + 0.35)) continue; // вырез у основания
+                if (ny < -0.35 && Math.abs(nx) > 0.35 + (ny + 0.35)) continue;
 
                 const wobble = Math.sin(x * 9 + y * 7 + layer * 3) * 0.06;
-                const cu = Math.sin((ny + 1) * Math.PI * 0.5) * curl; // закрутка к краю
+                const cu = Math.sin((ny + 1) * Math.PI * 0.5) * curl;
                 const pos = V3.add(center,
                     V3.add(V3.scale(nu, x * (1 + wobble)),
                            V3.add(V3.scale(nv, y), V3.scale(nrm, cu + layer * 0.012))));
 
                 const edge = Math.pow(Math.max(0, d - 0.55) / 0.45, 1.6);
-                const base = V3.norm([x, y, 1]);
                 const col = lerpRGB(colorA, colorB, Math.min(1, edge * 1.2 + rand(0, 0.25)));
-                addPoint(pos, base, col, edge * glowEdge, delay + rand(0, 0.12));
+                addPoint(pos, [nx, ny, 1], col, edge * glowEdge, delay + rand(0, 0.12));
             }
         }
     }
 }
 
-/* ---------- Цветок: роза/пион из концентрических колец лепестков ---------- */
+/* ---------- Цветок ---------- */
 function flower(cx, cy, cz, scale, paletteIdx, delay) {
     const palettes = [
         { deep: PALETTE.petalDeep,  mid: PALETTE.petalMid,  light: PALETTE.petalLight, peach: PALETTE.petalPeach },
@@ -141,12 +133,12 @@ function flower(cx, cy, cz, scale, paletteIdx, delay) {
         { deep: PALETTE.petalDeep,  mid: PALETTE.petalPeach, light: PALETTE.petalCream, peach: PALETTE.petalLight }
     ];
     const pal = palettes[paletteIdx % palettes.length];
-    const rings = 4; // внутреннее ядро + 3 кольца лепестков
+    const rings = 4;
 
     for (let ring = rings - 1; ring >= 0; ring--) {
         const petals = ring === 0 ? 1 : 5 + ring * 2;
         const ringR = (0.16 + ring * 0.11) * scale;
-        const tiltBase = ring === 0 ? 0 : 0.5 + ring * 0.22; // чем дальше кольцо — тем сильнее раскрытие
+        const tiltBase = ring === 0 ? 0 : 0.5 + ring * 0.22;
         const size = (ring === 0 ? 0.2 : 0.24 + ring * 0.05) * scale;
         const layers = ring === 0 ? 3 : 2;
 
@@ -158,7 +150,6 @@ function flower(cx, cy, cz, scale, paletteIdx, delay) {
 
             const centerLocal = V3.add([cx, cy + Math.sin(a * 2) * 0.01, cz],
                 V3.scale(radial, ring * 0.012 * scale));
-            // наклон плоскости лепестка наружу и вверх
             const nrm = V3.norm(V3.add(V3.scale(up, Math.cos(tiltBase)), V3.scale(radial, Math.sin(tiltBase))));
             const u = V3.norm(V3.cross(tangent, nrm));
             const v = V3.norm(V3.cross(nrm, u));
@@ -170,7 +161,6 @@ function flower(cx, cy, cz, scale, paletteIdx, delay) {
         }
     }
 
-    // сердцевина — яркие точки
     for (let i = 0; i < 40; i++) {
         const a = rand(0, Math.PI * 2), r = rand(0, 0.09 * scale);
         const p = [cx + Math.cos(a) * r, cy + rand(-0.01, 0.02) * scale, cz + Math.sin(a) * r];
@@ -178,7 +168,7 @@ function flower(cx, cy, cz, scale, paletteIdx, delay) {
     }
 }
 
-/* ---------- Стебель (толстый цилиндр) ---------- */
+/* ---------- Стебель ---------- */
 function stemPoints(x0, z0, x1, z1, yTop, yBot, thick, delay) {
     const dir = V3.norm([x1 - x0, yTop - yBot, z1 - z0]);
     const side = V3.norm(V3.cross(dir, [0, 1, 0]));
@@ -199,7 +189,7 @@ function stemPoints(x0, z0, x1, z1, yTop, yBot, thick, delay) {
     }
 }
 
-/* ---------- Лист (вытянутая "капля") ---------- */
+/* ---------- Лист ---------- */
 function leafPoints(base, angle, len, wid, delay) {
     const dir = [Math.cos(angle), 0.55 + rand(-0.1, 0.15), Math.sin(angle)];
     const d = V3.norm(dir);
@@ -210,7 +200,7 @@ function leafPoints(base, angle, len, wid, delay) {
     for (let t = 0; t <= 1; t += step / len) {
         const w = wid * Math.sin(Math.PI * Math.min(1, t * 1.05)) * (1 - t * 0.25);
         for (let s = -w; s <= w; s += step) {
-            const cup = (s / (wid || 1)) ** 2 * 0.04; // лёгкая V-образная складка
+            const cup = (s / (wid || 1)) ** 2 * 0.04;
             const p = V3.add(base,
                 V3.add(V3.scale(d, t * len),
                        V3.add(V3.scale(side, s), V3.scale(side2, -cup))));
@@ -224,19 +214,18 @@ function leafPoints(base, angle, len, wid, delay) {
 
 /* ---------- Упаковка / лента ---------- */
 function wrapperPoints(delay) {
-    // конус-«кульок» из двух полупрозрачных слоёв бумаги
     const layers = [
-        { r: 0.62, h: 1.15, col: lerpRGB(hexRGB('#e8b4c8'), PALETTE.ribbonA, 0.4), alpha: 1 },
-        { r: 0.5,  h: 0.9,  col: lerpRGB(hexRGB('#f5d0dc'), PALETTE.petalPeach, 0.5), alpha: 1 }
+        { r: 0.62, h: 1.15, col: lerpRGB(hexRGB('#e8b4c8'), PALETTE.ribbonA, 0.4) },
+        { r: 0.5,  h: 0.9,  col: lerpRGB(hexRGB('#f5d0dc'), PALETTE.petalPeach, 0.5) }
     ];
     for (const L of layers) {
         const step = 1 / Math.sqrt(DENSITY * 2.2);
         for (let y = -L.h; y <= 0; y += step) {
-            const rr = L.r * (1 + y / L.h * 0.9); // расширяется книзу
+            const rr = L.r * (1 + y / L.h * 0.9);
             const segs = Math.max(6, (Math.PI * 2 * rr) / step);
             for (let i = 0; i < segs; i++) {
                 const a = (i / segs) * Math.PI * 2;
-                const crease = 0.5 + 0.5 * Math.sin(a * 8 + y * 6); // складки бумаги
+                const crease = 0.5 + 0.5 * Math.sin(a * 8 + y * 6);
                 const p = [Math.cos(a) * rr, y, Math.sin(a) * rr];
                 const nrm = [Math.cos(a), 0.35, Math.sin(a)];
                 const col = lerpRGB(L.col, [255, 255, 255], crease * 0.25);
@@ -244,7 +233,6 @@ function wrapperPoints(delay) {
             }
         }
     }
-    // ленты — диагональные полосы
     for (let k = 0; k < 3; k++) {
         const a0 = k * (Math.PI * 2 / 3) + 0.4;
         for (let t = -1.2; t <= 0; t += 0.02) {
@@ -259,7 +247,6 @@ function wrapperPoints(delay) {
             }
         }
     }
-    // бантик сверху
     for (let i = 0; i < 90; i++) {
         const a = rand(0, Math.PI * 2), r = rand(0.02, 0.16);
         const p = [Math.cos(a) * r, rand(-0.02, 0.06), Math.sin(a) * r];
@@ -280,11 +267,9 @@ function buildBouquet() {
         { x: -0.05, y: 0.95, z:  0.42, s: 0.68, p: 1, d: 0.44 }
     ];
 
-    // сначала стебли и листья (задний план)
     for (const f of flowerDefs) {
         stemPoints(f.x * 0.4, f.z * 0.4, f.x, f.z, f.y - 0.22, -1.15, 0.028 * f.s + 0.012, f.d * 0.5);
     }
-    // листья на стеблях
     const leafSpots = [
         [-0.15, -0.6, 0.4], [0.18, -0.45, 2.2], [-0.05, -0.85, 4.0],
         [0.1, -0.3, 1.1], [-0.22, -0.5, 5.2]
@@ -292,16 +277,13 @@ function buildBouquet() {
     for (const [lx, ly, la] of leafSpots) {
         leafPoints([lx, ly, 0.05], la, rand(0.55, 0.8), rand(0.16, 0.22), 0.15 + Math.random() * 0.15);
     }
-    // пара листьев у основания бутона
     leafPoints([0.3, 1.15, 0.1], 0.6, 0.6, 0.2, 0.12);
     leafPoints([-0.32, 1.1, -0.05], 2.6, 0.62, 0.2, 0.14);
 
-    // цветы поверх
     for (const f of flowerDefs) {
         flower(f.x, f.y, f.z, f.s, f.p, f.d);
     }
 
-    // упаковка снизу
     wrapperPoints(0.5);
 }
 
@@ -313,13 +295,12 @@ buildBouquet();
 const canvas = document.getElementById('scene');
 const ctx = canvas.getContext('2d');
 
-// плотность ASCII-сетки: символ ~ 9x18 px
 let COLS = 0, ROWS = 0, CELL_W = 0, CELL_H = 0;
 let bufZ = null, bufR = null, bufG = null, bufB = null;
 let imgData = null, pxData = null;
 
 const CHARS = '.,:-=+*#%@';
-const LIGHT_DIR = V3.norm([-0.5, 0.8, 0.6]); // направление света
+const LIGHT_DIR = V3.norm([-0.5, 0.8, 0.6]);
 const AMBIENT = 0.32;
 
 function resize() {
@@ -338,30 +319,42 @@ function resize() {
     bufR = new Uint8Array(N);
     bufG = new Uint8Array(N);
     bufB = new Uint8Array(N);
-    // offscreen canvas для попиксельной отрисовки ASCII
+
     const off = document.createElement('canvas');
     off.width = COLS;
     off.height = ROWS;
     imgData = off.getContext('2d').createImageData(COLS, ROWS);
     pxData = imgData.data;
     canvas._off = off;
+    canvas._offCtx = off.getContext('2d');
 }
 resize();
 window.addEventListener('resize', resize);
 
-/* ---------- Состояние камеры / анимации ---------- */
+/* ---------- Камера ----------
+   Камера стоит на +Z и смотрит на цель (вдоль -Z).
+   Базис камеры:
+     right  = (1, 0, 0)
+     up     = (0, 1, 0)
+     forward= (0, 0, -1)  — направление взгляда
+   View-координаты точки p:
+     vx = p.x - cam.x
+     vy = p.y - cam.y
+     vz = cam.z - p.z   →  положительная глубина = расстояние перед камерой
+   Экран: sx = cxm + (vx/vz)*f,  sy = cym - (vy/vz)*f
+---------------------------------------------------- */
 const cam = {
-    yaw: 0.6, pitch: -0.15,
+    yaw: 0.6,          // вращение объекта вокруг Y
+    pitch: -0.15,      // вращение объекта вокруг X
     velYaw: 0, velPitch: 0,
     zoom: 1,
     dist: 6.2,
     target: [0, 0.35, 0]
 };
-let bloom = 0;          // 0..1 раскрытие букета
+let bloom = 0;
 let bloomTarget = 0;
-const PARTICLE_MODE = false; // частицы используются внутри точек через delay
 
-/* ---------- Ввод: вращение, инерция, зум ---------- */
+/* ---------- Ввод ---------- */
 let dragging = false, lastX = 0, lastY = 0, lastT = 0;
 let pinchDist = 0;
 const pointers = new Map();
@@ -377,7 +370,7 @@ canvas.addEventListener('pointerdown', (e) => {
         pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
         dragging = false;
     }
-    canvas.setPointerCapture(e.pointerId);
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
 });
 
 canvas.addEventListener('pointermove', (e) => {
@@ -420,7 +413,6 @@ canvas.addEventListener('wheel', (e) => {
     cam.zoom = clamp(cam.zoom * (e.deltaY > 0 ? 0.92 : 1.09), 0.55, 1.9);
 }, { passive: false });
 
-// авто-вращение
 let autoYaw = 0;
 
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -428,14 +420,10 @@ function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 /* ==========================================================
    РЕНДЕР-КАДР
    ========================================================== */
-const cosY = () => Math.cos(cam.yaw), sinY = () => Math.sin(cam.yaw);
-const cosP = () => Math.cos(cam.pitch), sinP = () => Math.sin(cam.pitch);
-
-// проекция: мир -> камера -> экран. fov в "пикселях" символа
 const FOV = 2.6;
 
 function render(t) {
-    // инерция
+    /* --- инерция и автовращение --- */
     if (!dragging) {
         cam.yaw += cam.velYaw * 0.016;
         cam.pitch = clamp(cam.pitch + cam.velPitch * 0.016, -1.1, 1.1);
@@ -446,144 +434,136 @@ function render(t) {
     }
     autoYaw += 0.0016;
 
-    // раскрытие букета: плавный «рост» из центра
+    /* --- раскрытие букета --- */
     bloom += (bloomTarget - bloom) * 0.035;
     if (Math.abs(bloomTarget - bloom) < 0.001) bloom = bloomTarget;
 
-    // дыхание сцены
     const breathe = 1 + Math.sin(t * 0.0012) * 0.008;
+    const dist = (cam.dist / cam.zoom) * breathe;
 
-    const cy = cam.yaw + autoYaw * 0.25;
-    const cp = cam.pitch;
-    const dist = cam.dist / cam.zoom * breathe;
-    const cx = cam.target[0] + Math.sin(cy) * Math.cos(cp) * dist;
-    const cz = cam.target[2] + Math.cos(cy) * Math.cos(cp) * dist;
-    const cyy = cam.target[1] + Math.sin(cp) * dist;
+    /* --- позиция и ориентация камеры ---
+       Камера на +Z, смотрит на цель. Позиция вычисляется из
+       сферических координат вокруг target: yaw вращает
+       «орбиту», pitch — высоту. Букет всегда перед камерой. */
+    const viewYaw = cam.yaw + autoYaw * 0.25;
+    const viewPitch = cam.pitch;
 
-    // очистка z-буфера
-    bufZ.fill(-1e9);
+    const campos = [
+        cam.target[0] + Math.sin(viewYaw) * Math.cos(viewPitch) * dist,
+        cam.target[1] - Math.sin(viewPitch) * dist,
+        cam.target[2] + Math.cos(viewYaw) * Math.cos(viewPitch) * dist
+    ];
+    // взгляд: campos -> target
+    const fwd = V3.norm(V3.sub(cam.target, campos));       // forward (в пространстве мира)
+    const worldUp = [0, 1, 0];
+    const right = V3.norm(V3.cross(fwd, worldUp));         // right
+    const up = V3.cross(right, fwd);                       // up камеры (ортонормированный базис)
+
+    /* --- z-буфер: глубина = расстояние до камеры, больше = дальше --- */
+    bufZ.fill(1e9);
 
     const f = (Math.min(COLS, ROWS) * CELL_W) / FOV * cam.zoom * 0.9;
     const cxm = COLS / 2, cym = ROWS / 2;
-    const light = LIGHT_DIR;
 
-    // Матрица вида: сначала поворот мира вокруг Y (yaw), потом X (pitch), потом трансляция
-    // порядок: p' = R_x(pitch) * R_y(yaw) * (p - campos)... делаем наоборот — поворот объекта
-    const ay = -cy, ap = -cp;
-    const cY = Math.cos(ay), sY = Math.sin(ay);
-    const cP = Math.cos(ap), sP = Math.sin(ap);
+    // свет — направление НА источник; трансформируем в view-базис ниже
+    const light = LIGHT_DIR;
 
     for (let i = 0; i < points.length; i++) {
         const pt = points[i];
 
-        // анимация раскрытия: точка растёт из центра букета (y~0.4) к финальной позиции
-        const local = bloomEase(pt.delay);
+        /* --- анимация раскрытия --- */
+        const k = bloomEase(pt.delay);
         let px = pt.p[0], py = pt.p[1], pz = pt.p[2];
-        // частицы «собираются»: интерполяция от сжатого состояния
-        const k = local;
         px *= (0.15 + 0.85 * k);
         py = 0.35 + (py - 0.35) * (0.1 + 0.9 * k) + Math.sin(t * 0.002 + i) * 0.004 * k;
         pz *= (0.15 + 0.85 * k);
-        // лёгкое покачивание раскрытого букета
         const sway = k * (1 - k) * 4;
         px += Math.sin(t * 0.001 + i * 0.7) * 0.006 * sway;
         pz += Math.cos(t * 0.0013 + i * 0.9) * 0.006 * sway;
 
-        // поворот объекта
-        let x1 = px * cY + pz * sY;
-        let z1 = -px * sY + pz * cY;
-        let y1 = py;
-        let y2 = y1 * cP - z1 * sP;
-        let z2 = y1 * sP + z1 * cP;
-        const x2 = x1;
+        /* --- view-трансформация: p -> камера --- */
+        const wx = px - campos[0];
+        const wy = py - campos[1];
+        const wz = pz - campos[2];
 
-        // вид: точка - камера
-        let vx = x2 - cx, vy = y2 - cyy, vz = z2 - cz;
-        const vz2 = vz;
-        if (vz2 < 0.1) continue; // за камерой
+        const vx = V3.dot([wx, wy, wz], right);
+        const vy = V3.dot([wx, wy, wz], up);
+        const vz = V3.dot([wx, wy, wz], fwd);   // >0 — перед камерой
 
-        // перспективная проекция
-        const sx = cxm + (vx / vz2) * f;
-        const sy = cym - (vy / vz2) * f;
-        const ci = (sy | 0) * COLS + (sx | 0);
-        if (ci < 0 || ci >= bufZ.length || sx < 0 || sx >= COLS || sy < 0 || sy >= ROWS) continue;
+        if (vz < 0.1) continue;
 
-        // z-буфер (глубина = vz)
-        if (vz2 >= bufZ[ci]) continue;
+        const sx = cxm + (vx / vz) * f;
+        const sy = cym - (vy / vz) * f;
+        const xi = sx | 0, yi = sy | 0;
+        if (xi < 0 || xi >= COLS || yi < 0 || yi >= ROWS) continue;
 
-        // освещение: нормаль тоже поворачиваем (без перевода)
-        let nx = pt.n[0] * cY + pt.n[2] * sY;
-        let nz = -pt.n[0] * sY + pt.n[2] * cY;
-        let ny = pt.n[1];
-        const ny2 = ny * cP - nz * sP;
-        const nz2 = ny * sP + nz * cP;
+        const ci = yi * COLS + xi;
+        const depth = vz;
+        if (depth >= bufZ[ci]) continue;   // дальше уже записанной — пропуск
 
-        // свет в пространстве камеры: поворачиваем свет вместе с миром
-        const lx = light[0] * cY + light[2] * sY;
-        const lz = -light[0] * sY + light[2] * cY;
-        const ly = light[1];
-        const ly2 = ly * cP - lz * sP;
-        const lz2 = ly * sP + lz * cP;
+        /* --- освещение: нормаль и свет в базисе камеры --- */
+        const nView = [
+            V3.dot(pt.n, right),
+            V3.dot(pt.n, up),
+            V3.dot(pt.n, fwd)
+        ];
+        const lView = [
+            V3.dot(light, right),
+            V3.dot(light, up),
+            V3.dot(light, fwd)
+        ];
 
-        const ndl = Math.max(0, nx * lx + ny2 * ly2 + nz2 * lz2);
-        const rim = Math.pow(1 - Math.max(0, ndl), 2.2); // подсветка краёв
+        const ndl = Math.max(0, nView[0] * lView[0] + nView[1] * lView[1] + nView[2] * lView[2]);
+        const rim = Math.pow(1 - Math.max(0, ndl), 2.2);
         const intensity = AMBIENT + ndl * 0.75 + rim * 0.55 + pt.glow * 0.35;
 
         const shade = clamp(intensity, 0.15, 1.6);
-        // лёгкое затухание с расстоянием для глубины
-        const fog = clamp(1.25 - vz2 * 0.055, 0.35, 1);
+        const fog = clamp(1.25 - vz * 0.055, 0.35, 1);
         const r = clamp(pt.color[0] * shade * fog, 0, 255);
         const g = clamp(pt.color[1] * shade * fog, 0, 255);
         const b = clamp(pt.color[2] * shade * fog, 0, 255);
 
-        bufZ[ci] = vz2;
+        bufZ[ci] = depth;
         bufR[ci] = r; bufG[ci] = g; bufB[ci] = b;
     }
 
-    /* ---- отрисовка ASCII ---- */
-    // фон — почти чёрный с едва заметным градиентом
-    pxData.fill(0);
-    // каждый "пиксель" offscreen = один символ; заливаем фон
-    const bg = 7; // ~rgb(7,7,10)
+    /* ---- отрисовка: пиксельная заливка ---- */
+    const bg = 7;
     for (let i = 0; i < pxData.length; i += 4) {
         pxData[i] = bg; pxData[i + 1] = bg + 1; pxData[i + 2] = bg + 4; pxData[i + 3] = 255;
     }
+    for (let i = 0; i < bufZ.length; i++) {
+        if (bufZ[i] > 1e8) continue;   // пустая ячейка — остаётся фон
+        const o = i * 4;
+        pxData[o] = bufR[i];
+        pxData[o + 1] = bufG[i];
+        pxData[o + 2] = bufB[i];
+    }
 
-    ctx.imageSmoothingEnabled = false;
     const off = canvas._off;
-    const offCtx = off.getContext('2d');
-    offCtx.putImageData(imgData, 0, 0);
+    canvas._offCtx.putImageData(imgData, 0, 0);
 
     ctx.clearRect(0, 0, innerWidth, innerHeight);
+    ctx.imageSmoothingEnabled = false;
     ctx.drawImage(off, 0, 0, COLS, ROWS, 0, 0, innerWidth, innerHeight);
 
-    // второй проход: яркие точки → символы поверх (самосвечение)
-    // (рисуем текстом только для самых ярких ячеек — дёшево и красиво)
-    // Для производительности собираем список топ-ячеек
-    // Оптимизация: пропускаем, т.к. пиксельная заливка уже даёт объём.
-    // Но символы добавляют "ASCII-стиль" — сделаем выборочно.
     drawGlyphs();
 }
 
-/* Топ-ячейки для ASCII-глифов: чтобы сцена выглядела именно ASCII-артом,
-   самые яркие пиксели заменяем символами с их цветом. */
+/* ---- ASCII-глифы поверх ярких пикселей ---- */
 const glyphList = [];
 function drawGlyphs() {
-    // выбираем до ~1400 самых ярких занятых ячеек
     glyphList.length = 0;
-    // эвристика: берём ячейки с шагом, где z записан и яркость высокая
-    for (let y = 0; y < ROWS; y += 1) {
-        for (let x = 0; x < COLS; x += 1) {
+    for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
             const i = y * COLS + x;
-            if (bufZ[i] < -1e8) continue;
+            if (bufZ[i] > 1e8) continue;   // только занятые ячейки
             const lum = bufR[i] * 0.3 + bufG[i] * 0.6 + bufB[i] * 0.1;
             if (lum > 95) glyphList.push(i);
         }
     }
     if (glyphList.length === 0) return;
-    // ограничиваем количество для FPS
     if (glyphList.length > 1600) {
-        // прореживаем
         const step = glyphList.length / 1600;
         for (let k = glyphList.length - 1; k > 0; k -= step | 0) glyphList.splice(k, 1);
     }
@@ -601,11 +581,9 @@ function drawGlyphs() {
     }
 }
 
-/* ease для раскрытия букета: каждая точка «приходит» в своё время */
+/* easeOutBack для раскрытия */
 function bloomEase(delay) {
-    // bloom 0..1; точка с delay появляется когда bloom > delay
     const t = clamp((bloom - delay * 0.85) / 0.15, 0, 1);
-    // easeOutBack — лёгкий «отскок» при появлении
     const c1 = 1.70158, c3 = c1 + 1;
     return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
 }
@@ -621,6 +599,7 @@ const music = document.getElementById('bg-music');
 
 let musicOn = true;
 let musicStarted = false;
+let fadeTimer = null;
 
 soundBtn.addEventListener('click', () => {
     haptic();
@@ -631,7 +610,6 @@ soundBtn.addEventListener('click', () => {
     }
 });
 
-let fadeTimer = null;
 function fadeMusic(target) {
     if (fadeTimer) clearInterval(fadeTimer);
     const step = target > music.volume ? 0.05 : -0.05;
@@ -646,20 +624,14 @@ function fadeMusic(target) {
 
 openBtn.addEventListener('click', () => {
     haptic();
-
-    // прячем заставку
     intro.classList.add('hidden');
-
-    // запускаем букет
     bloomTarget = 1;
 
-    // музыка: плавно нарастает громкость
     music.volume = 0;
     musicStarted = true;
     const playPromise = music.play();
     if (playPromise && playPromise.catch) {
         playPromise.catch(() => {
-            // автоплей заблокирован — ждём первого взаимодействия
             const kick = () => { music.play().then(() => fadeMusic(1)).catch(() => {}); };
             document.addEventListener('pointerdown', kick, { once: true });
             document.addEventListener('touchend', kick, { once: true });
@@ -667,7 +639,6 @@ openBtn.addEventListener('click', () => {
     }
     fadeMusic(1);
 
-    // поздравление появляется с задержкой
     setTimeout(() => greeting.classList.add('visible'), 1400);
 });
 
