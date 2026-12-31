@@ -88,7 +88,7 @@ const points = [];
 
 function rand(a, b) { return a + Math.random() * (b - a); }
 
-const DENSITY = 60;
+const DENSITY = 80;
 
 function addPoint(p, n, color, glow, delay, size) {
     points.push({
@@ -96,83 +96,102 @@ function addPoint(p, n, color, glow, delay, size) {
         n: n ? [...n] : [0, 1, 0],
         color: [...color],
         glow, delay,
-        size: size || 0.025   // примерный мировой размер частицы
+        size: size !== undefined ? size : 0.02
     });
 }
 
-/* ---------- Лепесток ---------- */
+/* ---------- Лепесток: плотная «чешуя» с градиентом и рельефом ---------- */
 function petalPoints(center, normal, u, v, size, colorA, colorB, glowEdge, delay, curl, layers) {
     const nrm = V3.norm(normal);
     const nu = V3.norm(V3.sub(u, V3.scale(nrm, V3.dot(u, nrm))));
     const nv = V3.norm(V3.cross(nrm, nu));
 
     for (let layer = 0; layer < layers; layer++) {
-        const shrink = 1 - layer * 0.28;
-        const step = 1 / Math.sqrt(DENSITY) / Math.max(0.4, size * shrink);
+        const shrink = 1 - layer * 0.22;
+        // шаг по сетке: плотнее для мелких лепестков
+        const step = 1 / Math.sqrt(DENSITY * 1.4) / Math.max(0.35, size * shrink);
         const r = size * shrink;
         for (let y = -r; y <= r; y += step) {
             for (let x = -r; x <= r; x += step) {
-                const nx = x / (r * 0.62), ny = y / r;
+                // форма лепестка: эллипс с вырезом у основания и волнистым краем
+                const nx = x / (r * 0.58), ny = y / r;
                 const d = nx * nx + ny * ny;
                 if (d > 1) continue;
-                if (ny < -0.35 && Math.abs(nx) > 0.35 + (ny + 0.35)) continue;
+                // вырез у основания (нижняя часть)
+                if (ny < -0.3 && Math.abs(nx) > 0.3 + (ny + 0.3) * 0.8) continue;
+                // волнистый край
+                const edgeWave = Math.sin(Math.atan2(y, x) * 5 + layer * 2) * 0.04;
+                if (d > 1 - edgeWave * 0.5) continue;
 
-                const wobble = Math.sin(x * 9 + y * 7 + layer * 3) * 0.06;
+                const wobble = Math.sin(x * 11 + y * 9 + layer * 4) * 0.05;
                 const cu = Math.sin((ny + 1) * Math.PI * 0.5) * curl;
                 const pos = V3.add(center,
                     V3.add(V3.scale(nu, x * (1 + wobble)),
-                           V3.add(V3.scale(nv, y), V3.scale(nrm, cu + layer * 0.012))));
+                           V3.add(V3.scale(nv, y), V3.scale(nrm, cu + layer * 0.015))));
 
-                const edge = Math.pow(Math.max(0, d - 0.55) / 0.45, 1.6);
-                const col = lerpRGB(colorA, colorB, Math.min(1, edge * 1.2 + rand(0, 0.25)));
-                addPoint(pos, [nx, ny, 1], col, edge * glowEdge, delay + rand(0, 0.12));
+                const edge = Math.pow(Math.max(0, d - 0.5) / 0.5, 1.4);
+                const col = lerpRGB(colorA, colorB, Math.min(1, edge * 1.3 + rand(0, 0.3)));
+                addPoint(pos, [nx, ny, 1], col, edge * glowEdge, delay + rand(0, 0.1), size * 0.35);
             }
         }
     }
 }
 
-/* ---------- Цветок: кустовая роза (компактная, с густыми лепестками) ---------- */
+/* ---------- Цветок: реалистичная кустовая роза ----------
+   Структура: 6 колец лепестков от центра к краю.
+   Центр — тугой бутон, края — раскрытые лепестки.
+   Каждый лепесток — отдельная "чешуя" с градиентом и закруткой. */
 function flower(cx, cy, cz, scale, paletteIdx, delay) {
     const palettes = [
         { deep: PALETTE.petalDeep,  mid: PALETTE.petalMid,  light: PALETTE.petalLight, peach: PALETTE.petalPeach },
         { deep: PALETTE.petalMid,   mid: PALETTE.petalLight, light: PALETTE.petalPeach, peach: PALETTE.petalCream },
         { deep: PALETTE.petalDeep,  mid: PALETTE.petalPeach, light: PALETTE.petalCream, peach: PALETTE.petalLight },
-        { deep: hexRGB('#b03060'),  mid: PALETTE.petalPeach, light: PALETTE.petalCream, peach: PALETTE.petalLight }
+        { deep: hexRGB('#b03060'),  mid: PALETTE.petalPeach, light: PALETTE.petalCream, peach: PALETTE.petalLight },
+        { deep: hexRGB('#c2185b'),  mid: PALETTE.petalLight, light: PALETTE.petalPeach, peach: PALETTE.petalCream }
     ];
     const pal = palettes[paletteIdx % palettes.length];
-    // кустовая роза: 5 колец — плотная «головка» без длинных лепестков
-    const rings = 5;
+    const rings = 6;
 
     for (let ring = rings - 1; ring >= 0; ring--) {
-        const petals = ring === 0 ? 1 : 6 + ring * 2;
-        const tiltBase = ring === 0 ? 0 : 0.3 + ring * 0.15; // компактнее, чем у пионов
-        const size = (0.14 + ring * 0.035) * scale;
-        const layers = ring === 0 ? 2 : 1;
+        const t = ring / (rings - 1);   // 0 = центр, 1 = край
+        const petals = ring === 0 ? 1 : 7 + ring * 2;   // больше лепестков к краю
+        const tiltBase = ring === 0 ? 0 : 0.35 + t * 0.5;   // раскрытие
+        const size = (0.16 - t * 0.05) * scale;   // внутренние крупнее, внешние мельче
+        const layers = ring < 2 ? 2 : 1;
 
         for (let i = 0; i < petals; i++) {
-            const a = (i / petals) * Math.PI * 2 + ring * 0.9 + rand(-0.08, 0.08);
+            const a = (i / petals) * Math.PI * 2 + ring * 0.8 + rand(-0.06, 0.06);
             const radial = [Math.cos(a), 0, Math.sin(a)];
             const tangent = [-Math.sin(a), 0, Math.cos(a)];
             const up = [0, 1, 0];
 
-            const centerLocal = V3.add([cx, cy + Math.sin(a * 3) * 0.008, cz],
-                V3.scale(radial, (ring * 0.009 + rand(0, 0.006)) * scale));
+            // смещение от центра: внутренние кольца плотнее
+            const ringOffset = (0.008 + t * 0.025) * scale;
+            const centerLocal = V3.add([cx, cy + Math.sin(a * 3) * 0.006, cz],
+                V3.scale(radial, ringOffset));
+
+            // нормаль лепестка: от центра вверх и наружу
             const nrm = V3.norm(V3.add(V3.scale(up, Math.cos(tiltBase)), V3.scale(radial, Math.sin(tiltBase))));
             const u = V3.norm(V3.cross(tangent, nrm));
             const v = V3.norm(V3.cross(nrm, u));
 
-            const t = ring / (rings - 1);
-            const colA = lerpRGB(pal.deep, pal.mid, t * 0.75);
+            // цвет: от глубокого в центре к светлому на краю
+            const colA = lerpRGB(pal.deep, pal.mid, t * 0.8);
             const colB = lerpRGB(pal.light, pal.peach, t);
-            petalPoints(centerLocal, nrm, u, v, size, colA, colB, 0.5 + t * 0.5, delay + ring * 0.04, 0.06 + t * 0.15, layers);
+            petalPoints(centerLocal, nrm, u, v, size, colA, colB,
+                0.4 + t * 0.6,   // glow: края ярче
+                delay + ring * 0.05 + i * 0.01,
+                0.08 + t * 0.2,  // curl: края сильнее закручены
+                layers);
         }
     }
 
-    // сердцевина — плотный центр куста
-    for (let i = 0; i < 60; i++) {
-        const a = rand(0, Math.PI * 2), r = rand(0, 0.07 * scale);
-        const p = [cx + Math.cos(a) * r, cy + rand(-0.008, 0.015) * scale, cz + Math.sin(a) * r];
-        addPoint(p, [0, 1, 0], lerpRGB(pal.light, pal.peach, Math.random()), 0.85, delay);
+    // сердцевина: плотный центр с яркими точками
+    for (let i = 0; i < 80; i++) {
+        const a = rand(0, Math.PI * 2), r = rand(0, 0.06 * scale);
+        const p = [cx + Math.cos(a) * r, cy + rand(-0.005, 0.012) * scale, cz + Math.sin(a) * r];
+        const col = lerpRGB(pal.light, pal.peach, Math.random());
+        addPoint(p, [0, 1, 0], col, 0.9, delay, 0.02);
     }
 }
 
@@ -265,50 +284,59 @@ function wrapperPoints(delay) {
 
 /* ---------- Кустовая роза: ветка с множеством мелких цветков ---------- */
 function roseSpray(x, y, z, scale, paletteIdx, delay) {
-    // центральная ветка
-    const h = rand(0.5, 0.75) * scale;
-    const bendX = rand(-0.15, 0.15) * scale;
-    const bendZ = rand(-0.15, 0.15) * scale;
+    // центральная ветка — изогнутая, с несколькими побегами
+    const h = rand(0.45, 0.7) * scale;
+    const bendX = rand(-0.2, 0.2) * scale;
+    const bendZ = rand(-0.2, 0.2) * scale;
 
-    // главный стебель ветки (от точки крепления к верху)
-    stemPoints(x, z, x + bendX * 0.3, z + bendZ * 0.3, y, y - h, 0.016 * scale + 0.008, delay * 0.4);
+    // главный стебель (несколько сегментов для изгиба)
+    const segs = 3;
+    let px = x, py = y, pz = z;
+    for (let s = 0; s < segs; s++) {
+        const t = (s + 1) / segs;
+        const nx = x + bendX * t * t;
+        const nz = z + bendZ * t * t;
+        const ny = y - h * t;
+        stemPoints(px, pz, nx, nz, ny, py, 0.014 * scale + 0.006, delay * 0.3 + s * 0.05);
+        px = nx; py = ny; pz = nz;
+    }
 
-    // боковые веточки
-    const sideBranches = 2 + (Math.random() * 2 | 0);
+    // боковые веточки — 3-5 штук
+    const sideBranches = 3 + (Math.random() * 3 | 0);
     const branchTips = [];
     for (let b = 0; b < sideBranches; b++) {
         const ba = rand(0, Math.PI * 2);
-        const bl = rand(0.2, 0.4) * scale;
-        const bx = x + Math.cos(ba) * bl * 0.5;
-        const bz = z + Math.sin(ba) * bl * 0.5;
-        const by = y - h * rand(0.3, 0.7);
-        stemPoints(x, z, bx, bz, by, y - h * 0.15, 0.01 * scale + 0.005, delay * 0.4 + 0.05);
+        const bl = rand(0.15, 0.35) * scale;
+        const bx = x + Math.cos(ba) * bl;
+        const bz = z + Math.sin(ba) * bl;
+        const by = y - h * rand(0.25, 0.75);
+        stemPoints(x, z, bx, bz, by, y - h * 0.1, 0.008 * scale + 0.004, delay * 0.3 + 0.08);
         branchTips.push([bx, by, bz]);
     }
     branchTips.push([x + bendX, y - h, z + bendZ]); // верхушка
 
-    // листья на ветке
-    const leafCount = 3 + (Math.random() * 3 | 0);
+    // листья: 4-7 на ветке
+    const leafCount = 4 + (Math.random() * 4 | 0);
     for (let l = 0; l < leafCount; l++) {
         const la = rand(0, Math.PI * 2);
-        const ly = y - h * rand(0.2, 0.8);
-        const lr = rand(0.04, 0.1) * scale;
+        const ly = y - h * rand(0.15, 0.85);
+        const lr = rand(0.03, 0.08) * scale;
         leafPoints(
             [x + Math.cos(la) * lr, ly, z + Math.sin(la) * lr],
-            la, rand(0.25, 0.45) * scale, rand(0.1, 0.16) * scale,
-            delay * 0.4 + 0.1
+            la, rand(0.2, 0.4) * scale, rand(0.08, 0.14) * scale,
+            delay * 0.3 + 0.12
         );
     }
 
-    // цветки: по 1–3 на каждой веточке + верхушка
+    // цветки: 1-3 на каждой веточке + верхушка
     for (const [tx, ty, tz] of branchTips) {
-        const count = 1 + (Math.random() * 2 | 0);
+        const count = 1 + (Math.random() * 3 | 0);   // до 3 цветков на ветку
         for (let c = 0; c < count; c++) {
-            const cs = rand(0.1, 0.18) * scale;   // мелкие цветки куста
-            const ox = rand(-0.03, 0.03) * scale;
-            const oz = rand(-0.03, 0.03) * scale;
-            const oy = rand(-0.02, 0.03) * scale;
-            flower(tx + ox, ty + oy, tz + oz, cs, paletteIdx + (Math.random() * 2 | 0), delay + rand(0.1, 0.3));
+            const cs = rand(0.08, 0.15) * scale;   // мелкие, но читаемые
+            const ox = rand(-0.04, 0.04) * scale;
+            const oz = rand(-0.04, 0.04) * scale;
+            const oy = rand(-0.03, 0.04) * scale;
+            flower(tx + ox, ty + oy, tz + oz, cs, paletteIdx + (Math.random() * 3 | 0), delay + rand(0.15, 0.35));
         }
     }
 }
@@ -374,10 +402,11 @@ function resize() {
     canvas.height = Math.floor(innerHeight * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Ячейка: ширина ~7px, высота ~14px — символы не перекрываются.
-    // COLS ~ 120-140 на телефоне, ROWS ~ 60-80.
-    CELL_W = Math.max(7, Math.floor(innerWidth / 120));
-    CELL_H = Math.floor(CELL_W * 2.0);
+    // Ячейка: ширина ~6px, высота ~12px — плотная сетка для детализированного ASCII.
+    // CELL_W = innerWidth/160 → на телефоне ~4-5px, COLS ~ 160-200.
+    // Уменьшаем CELL_W для большей плотности символов.
+    CELL_W = Math.max(5, Math.floor(innerWidth / 160));
+    CELL_H = Math.floor(CELL_W * 2.1);
     COLS = Math.ceil(innerWidth / CELL_W);
     ROWS = Math.ceil(innerHeight / CELL_H);
 
@@ -635,12 +664,13 @@ function drawGlyphs() {
     }
     if (glyphList.length === 0) return;
 
-    // Courier New: ширина символа ≈ 0.6em → font-size = CELL_W / 0.6
-    // символ вписывается в ширину ячейки, не перекрывая соседей
-    const fontSize = CELL_W / 0.6;
+    // шрифт под ячейку: Courier New ширина символа ≈ 0.6em.
+    // font-size = CELL_W * 1.42 → ширина символа ≈ 85% ячейки.
+    const fontSize = CELL_W * 1.42;
     ctx.font = `${fontSize}px 'Courier New', 'Lucida Console', monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.imageSmoothingEnabled = false;
 
     for (const i of glyphList) {
         const lum = (bufR[i] * 0.3 + bufG[i] * 0.6 + bufB[i] * 0.1) / 255;
